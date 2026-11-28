@@ -4,6 +4,7 @@ import android.net.Uri
 import android.util.Base64
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
+import com.hierynomus.msfscc.fileinformation.FileStandardInformation
 import com.hierynomus.mssmb2.SMB2CreateDisposition
 import com.hierynomus.mssmb2.SMB2CreateOptions
 import com.hierynomus.mssmb2.SMB2ShareAccess
@@ -185,7 +186,18 @@ class NexoNetworkModule : Module() {
         withShare(profile) { share ->
           share.openFile(remotePath, setOf(AccessMask.GENERIC_READ), null, SMB2ShareAccess.ALL,
             SMB2CreateDisposition.FILE_OPEN, setOf(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE)).use { file ->
-            file.inputStream.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+            val size = file.getFileInformation(FileStandardInformation::class.java).endOfFile
+            val buffer = ByteArray(64 * 1024)
+            target.outputStream().buffered().use { output ->
+              var offset = 0L
+              while (offset < size) {
+                val length = minOf(buffer.size.toLong(), size - offset).toInt()
+                val count = file.read(buffer, offset, 0, length)
+                check(count > 0) { "El archivo cambió durante la descarga." }
+                output.write(buffer, 0, count)
+                offset += count
+              }
+            }
           }
         }
         Uri.fromFile(target).toString()
