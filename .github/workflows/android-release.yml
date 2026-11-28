@@ -9,6 +9,7 @@ on:
       - assets/**
       - modules/**
       - package*.json
+      - plugins/**
       - src/**
 
 permissions:
