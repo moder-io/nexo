@@ -5,7 +5,6 @@ on:
   push:
     branches: [main]
     paths:
-      - .github/workflows/android-release.yml
       - app.json
       - assets/**
       - modules/**
@@ -42,6 +41,15 @@ jobs:
           npx expo prebuild --platform android --no-install
           cd android
           ./gradlew :app:assembleRelease --no-daemon
+      - name: Save build input for local signing
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nexo-android-signing-input
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Sign and verify the APK
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -95,4 +103,4 @@ jobs:
           (cd release && sha256sum "Nexo-$tag-Android.apk" > SHA256SUMS.txt)
           gh release create "$tag" "release/Nexo-$tag-Android.apk" release/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "Nexo $version · Android" \
-            --notes 'APK firmado para instalar Nexo en Android. Incluye servidores HTTPS configurables, modo demo y conexión opcional con Home Assistant.'
+            --notes 'APK firmado para instalar Nexo en Android. Incluye Pi-hole, WireGuard manual, Samba, SSH y servidores HTTPS configurables.'

@@ -42,3 +42,7 @@ yarn-error.*
 
 # Local agent instructions
 /AGENTS.md
+
+# Python companion
+__pycache__/
+*.py[cod]
