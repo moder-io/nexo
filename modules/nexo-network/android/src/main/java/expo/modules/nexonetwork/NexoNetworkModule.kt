@@ -163,7 +163,7 @@ class NexoNetworkModule : Module() {
         share.list(checkedPath(path)).filter { validSegment(it.fileName) }.map { entry ->
           mapOf(
             "name" to entry.fileName,
-            "directory" to (entry.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) != 0L,
+            "directory" to ((entry.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) != 0L),
             "size" to entry.endOfFile,
           )
         }
