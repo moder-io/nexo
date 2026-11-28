@@ -1,20 +1,21 @@
 import { Tabs } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { colors, Icon, type IconName } from '../components/panel';
-import { DashboardProvider } from '../lib/dashboard';
+import { IntegrationProvider } from '../lib/integrations';
 import { DirectServerProvider } from '../lib/direct-servers';
 
 const routes: { name: string; title: string; icon: IconName }[] = [
   { name: 'index', title: 'Inicio', icon: 'view-dashboard-outline' },
   { name: 'servidores', title: 'Servidores', icon: 'server' },
-  { name: 'casa', title: 'Casa', icon: 'home-outline' },
+  { name: 'red', title: 'Red', icon: 'lan' },
+  { name: 'archivos', title: 'Archivos', icon: 'folder-outline' },
   { name: 'ajustes', title: 'Ajustes', icon: 'tune-variant' },
 ];
 
 export default function Layout() {
   return (
     <DirectServerProvider>
-      <DashboardProvider>
+      <IntegrationProvider>
         <StatusBar style="light" />
         <Tabs screenOptions={{
           headerShown: false,
@@ -32,7 +33,7 @@ export default function Layout() {
             }} />
           ))}
         </Tabs>
-      </DashboardProvider>
+      </IntegrationProvider>
     </DirectServerProvider>
   );
 }

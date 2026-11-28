@@ -1,4 +1,4 @@
-name: Android release
+name: Android build
 
 on:
   workflow_dispatch:
@@ -6,6 +6,11 @@ on:
     branches: [main]
     paths:
       - .github/workflows/android-release.yml
+      - app.json
+      - assets/**
+      - modules/**
+      - package*.json
+      - src/**
 
 permissions:
   contents: read
@@ -38,6 +43,7 @@ jobs:
           cd android
           ./gradlew :app:assembleRelease --no-daemon
       - name: Sign and verify the APK
+        if: github.event_name == 'workflow_dispatch'
         env:
           SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
           SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
@@ -46,22 +52,11 @@ jobs:
           signing_dir="$(mktemp -d)"
           trap 'rm -rf "$signing_dir"' EXIT
           mkdir -p release
-          if [[ -n "$SIGNING_KEY_BASE64" && -n "$SIGNING_PASSWORD" ]]; then
-            printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > "$signing_dir/nexo.p12"
-          elif [[ -z "$SIGNING_KEY_BASE64" && -z "$SIGNING_PASSWORD" ]]; then
-            SIGNING_PASSWORD="$(openssl rand -hex 24)"
-            echo "::add-mask::$SIGNING_PASSWORD"
-            export SIGNING_PASSWORD
-            keytool -genkeypair -alias nexo -keyalg RSA -keysize 3072 -validity 10000 \
-              -dname "CN=Nexo Android Release" -storetype PKCS12 \
-              -keystore "$signing_dir/nexo.p12" -storepass:env SIGNING_PASSWORD
-            printf '%s\n' "$SIGNING_PASSWORD" > "$signing_dir/password"
-            tar -C "$signing_dir" -czf - nexo.p12 password | openssl cms -encrypt -binary \
-              -aes256 -outform DER -out release/nexo-signing-recovery.cms .github/android-signing-recovery.crt
-          else
-            echo "::error::Configure both Android signing secrets."
+          if [[ -z "$SIGNING_KEY_BASE64" || -z "$SIGNING_PASSWORD" ]]; then
+            echo "::error::Configure the existing Android signing key and password before publishing."
             exit 1
           fi
+          printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > "$signing_dir/nexo.p12"
 
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$apksigner" sign --ks "$signing_dir/nexo.p12" --ks-type PKCS12 --ks-key-alias nexo \
@@ -69,19 +64,15 @@ jobs:
             android/app/build/outputs/apk/release/app-release.apk
           "$apksigner" verify --verbose --print-certs release/Nexo-Android.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: nexo-android
           path: release/Nexo-Android.apk
           if-no-files-found: error
           compression-level: 0
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: hashFiles('release/nexo-signing-recovery.cms') != ''
-        with:
-          name: android-signing-recovery
-          path: release/nexo-signing-recovery.cms
-          if-no-files-found: error
 
   release:
+    if: github.event_name == 'workflow_dispatch'
     needs: android
     runs-on: ubuntu-24.04
     permissions:

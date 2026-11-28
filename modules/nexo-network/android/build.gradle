@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.nexonetwork'
+version = '1.0.0'
+
+android {
+  namespace 'expo.modules.nexonetwork'
+}
+
+dependencies {
+  implementation 'com.github.hierynomus:smbj:0.14.0'
+  implementation 'com.github.mwiede:jsch:2.28.8'
+}

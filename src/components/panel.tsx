@@ -1,10 +1,8 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useState, type ComponentProps, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { type ComponentProps, type ReactNode } from 'react';
+import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useDashboard } from '../lib/dashboard';
 import { useDirectServers } from '../lib/direct-servers';
-import { actionFor, domainOf, isAvailable, nameOf, type Entity } from '../lib/home-assistant';
 
 export const colors = {
   bg: '#111310', panel: '#1B1E19', line: '#30352A', white: '#F3F4EA',
@@ -18,26 +16,14 @@ export function Icon({ name, size = 22, color = colors.lime }: { name: IconName;
 }
 
 export function Screen({ children }: { children: ReactNode }) {
-  const { connection, startup, working, message, refresh } = useDashboard();
   const direct = useDirectServers();
-  const refreshPanel = () => {
-    if (connection || !direct.servers.length) void refresh();
-    if (direct.servers.length) void direct.refreshAll();
-  };
   return (
     <SafeAreaView style={ui.screen} edges={['top']}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={working === 'refresh' || direct.working === 'refresh'} onRefresh={refreshPanel} tintColor={colors.lime} />}
+        refreshControl={<RefreshControl refreshing={direct.working === 'refresh'} onRefresh={() => void direct.refreshAll()} tintColor={colors.lime} />}
         contentContainerStyle={ui.scroll}>
-        {startup || !direct.ready ? <ActivityIndicator color={colors.lime} accessibilityLabel="Cargando panel" /> : (
-          <>
-            {message ? (
-              <Text accessibilityLiveRegion="polite" style={[ui.notice, message.error && ui.error]}>{message.text}</Text>
-            ) : null}
-            {children}
-          </>
-        )}
+        {!direct.ready ? <ActivityIndicator color={colors.lime} accessibilityLabel="Cargando panel" /> : children}
       </ScrollView>
     </SafeAreaView>
   );
@@ -67,93 +53,30 @@ export function Section({ title, detail, onPress }: { title: string; detail?: st
   );
 }
 
-function entityIcon(entity: Entity): IconName {
-  switch (domainOf(entity)) {
-    case 'light': return 'lightbulb-outline';
-    case 'switch': return 'power-socket-eu';
-    case 'fan': return 'fan';
-    case 'sensor': return 'chart-timeline-variant';
-    case 'button':
-    case 'input_button': return 'gesture-tap-button';
-    default: return 'lan-check';
-  }
-}
+export type PendingAction = { title: string; detail: string; execute: () => void };
 
-function stateLabel(entity: Entity, server: boolean) {
-  if (actionFor(entity) === 'press') return 'Acción manual';
-  if (!isAvailable(entity)) return 'Sin datos';
-  if (entity.state === 'on' || entity.state === 'off') {
-    if (server) return entity.state === 'on' ? 'En línea' : 'Fuera de línea';
-    if (domainOf(entity) === 'binary_sensor') return entity.state === 'on' ? 'Activo' : 'Inactivo';
-    return entity.state === 'on' ? 'Encendido' : 'Apagado';
-  }
-  return entity.state + (entity.attributes.unit_of_measurement ? ' ' + entity.attributes.unit_of_measurement : '');
-}
-
-export function EntityList({ entities, server = false, empty }: { entities: Entity[]; server?: boolean; empty: string }) {
-  const { act, working, snapshot } = useDashboard();
-  const [pending, setPending] = useState<{ entity: Entity; action: string } | null>(null);
-  if (!entities.length) return <Text style={[ui.card, ui.muted]}>{empty}</Text>;
-
+export function Confirm({ pending, onClose }: { pending: PendingAction | null; onClose: () => void }) {
   return (
-    <View style={ui.list}>
-      {entities.map(entity => {
-        const domain = domainOf(entity);
-        const isButton = ['button', 'input_button'].includes(domain);
-        const name = nameOf(entity);
-        const action = actionFor(entity);
-        const disabled = Boolean(working) || snapshot.stale || !action;
-        const active = entity.state === 'on';
-        const requestAction = () => {
-          if (!action) return;
-          if (server || isButton) setPending({ entity, action });
-          else void act(entity, action);
-        };
-        return (
-          <View key={entity.entity_id} style={ui.row}>
-            <View style={[ui.entityIcon, active && ui.entityIconActive]}>
-              <Icon name={entityIcon(entity)} color={active ? colors.lime : colors.dim} />
-            </View>
-            <View style={ui.rowBody}>
-              <Text style={ui.rowTitle} numberOfLines={2}>{name}</Text>
-              <Text style={ui.muted} numberOfLines={2}>{stateLabel(entity, server)}</Text>
-            </View>
-            {working === entity.entity_id ? <ActivityIndicator color={colors.lime} accessibilityLabel="Enviando acción" />
-              : isButton ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={'Ejecutar ' + name} accessibilityState={{ disabled }}
-                  disabled={disabled} onPress={requestAction} style={[ui.action, disabled && { opacity: .45 }]}>
-                  <Text style={ui.link}>Ejecutar</Text>
-                </Pressable>
-              ) : ['light', 'switch', 'fan'].includes(domain) ? (
-                <Switch accessibilityLabel={name} value={active} onValueChange={requestAction} disabled={disabled}
-                  trackColor={{ true: '#8FA953', false: '#494F43' }} thumbColor={active ? colors.lime : '#CACFC1'} />
-              ) : server && domain === 'binary_sensor' ? (
-                <View style={[ui.dot, { backgroundColor: active ? colors.lime : colors.dim }]} />
-              ) : null}
+    <Modal visible={pending !== null} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={ui.overlay}>
+        {pending ? (
+          <View style={ui.dialog} accessibilityViewIsModal>
+            <Text accessibilityRole="header" style={ui.sectionTitle}>{pending.title}</Text>
+            <Text style={ui.muted}>{pending.detail}</Text>
+            <Button onPress={() => {
+              onClose();
+              pending.execute();
+            }}>Confirmar</Button>
+            <Button secondary onPress={onClose}>Cancelar</Button>
           </View>
-        );
-      })}
-      <Modal visible={pending !== null} transparent animationType="fade" onRequestClose={() => setPending(null)}>
-        <View style={ui.overlay}>
-          {pending ? (
-            <View style={ui.dialog} accessibilityViewIsModal>
-              <Text accessibilityRole="header" style={ui.sectionTitle}>Confirmar acción</Text>
-              <Text style={ui.muted}>
-                {pending.action === 'press' ? 'Ejecutar' : pending.action === 'turn_on' ? 'Encender' : 'Apagar'}
-                {' · ' + nameOf(pending.entity)}
-              </Text>
-              <Button disabled={Boolean(working) || snapshot.stale} onPress={() => {
-                setPending(null);
-                const current = entities.find(entity => entity.entity_id === pending.entity.entity_id);
-                if (current) void act(current, pending.action);
-              }}>Confirmar</Button>
-              <Button secondary onPress={() => setPending(null)}>Cancelar</Button>
-            </View>
-          ) : null}
-        </View>
-      </Modal>
-    </View>
+        ) : null}
+      </View>
+    </Modal>
   );
+}
+
+export function Feedback({ text, error }: { text: string; error?: boolean }) {
+  return text ? <Text accessibilityLiveRegion="polite" style={[ui.notice, error && ui.error]}>{text}</Text> : null;
 }
 
 export const ui = StyleSheet.create({

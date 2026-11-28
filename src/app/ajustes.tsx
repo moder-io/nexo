@@ -1,57 +1,108 @@
 import { useState } from 'react';
-import { Platform, Text, View } from 'react-native';
-import { Button, Icon, Screen, Section, ui } from '../components/panel';
+import { Text, View } from 'react-native';
 import { Field } from '../components/field';
-import { useDashboard } from '../lib/dashboard';
-import type { Connection } from '../lib/home-assistant';
+import { Button, Confirm, Feedback, Icon, Screen, Section, ui, type PendingAction } from '../components/panel';
+import { useIntegrations } from '../lib/integrations';
+import { nativeNetwork } from '../lib/native-network';
+import { serviceNames, type Profile, type Service } from '../lib/network-api';
+import { useServiceTask } from '../lib/service-task';
 
-function ConnectionForm({ connection }: { connection: Connection | null }) {
-  const { working, save, disconnect } = useDashboard();
-  const [url, setUrl] = useState(connection?.url ?? '');
-  const [token, setToken] = useState('');
-  const [ids, setIds] = useState(connection?.serverIds.join(',\n') ?? '');
+const descriptions: Record<Service, string> = {
+  pihole: 'Pi-hole v6 por HTTPS. Usa la contraseña de aplicación si activaste 2FA.',
+  wireguard: 'WireGuard manual por HTTPS. Instala el servicio de Nexo en tu Raspberry e introduce su token.',
+  samba: 'SMB 2 o 3 con el nombre del recurso compartido, normalmente en el puerto 445.',
+  ssh: 'Para fijar la identidad del servidor, obtén la huella ECDSA desde una sesión de confianza.',
+};
+
+function Form({ service, profile }: { service: Service; profile?: Profile }) {
+  const { save, remove } = useIntegrations();
+  const task = useServiceTask();
+  const [editing, setEditing] = useState(false);
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [privateKey, setPrivateKey] = useState(profile?.secret.startsWith('-----BEGIN ') ?? false);
+  const [input, setInput] = useState<Profile>(profile ?? { host: '', secret: '' });
+  const http = service === 'pihole' || service === 'wireguard';
+  const supported = http || Boolean(nativeNetwork);
+  const fields = (key: keyof Profile) => ({
+    value: input[key] ?? '',
+    onChangeText: (value: string) => setInput(previous => {
+      // Never reuse a saved credential after the endpoint or username changes.
+      const oldIdentity = key === 'host' || key === 'port' || key === 'user' || key === 'domain';
+      const reusedSecret = profile && previous.secret === profile.secret && value !== profile[key];
+      return { ...previous, ...(oldIdentity && reusedSecret ? { secret: '' } : {}), [key]: value };
+    }),
+    editable: !task.busy,
+  });
 
   return (
-    <>
-      <View style={ui.card}>
-        <Field label="Dirección HTTPS" editable={!working} value={url} onChangeText={setUrl}
-          placeholder="https://casa.example.com" keyboardType="url" />
-        <Field label="Token de acceso" editable={!working} value={token} onChangeText={setToken}
-          placeholder={connection ? 'Deja vacío para conservarlo en la misma dirección' : 'Token de larga duración'}
-          secureTextEntry />
-        <Field label="Entidades de servidor" editable={!working} value={ids} onChangeText={setIds}
-          placeholder={'binary_sensor.nas,\nbutton.encender_nas'} multiline />
-        <Text style={ui.muted}>Separa los identificadores con comas o saltos de línea. Puedes copiarlos desde Home Assistant.</Text>
-      </View>
-      <Button disabled={Boolean(working)} onPress={async () => {
-        const storedToken = connection?.url === url.trim().replace(/\/$/, '') ? connection.token : '';
-        if (await save(url, token.trim() || storedToken, ids)) setToken('');
-      }}>{working === 'connect' ? 'Conectando…' : connection ? 'Guardar cambios' : 'Probar y conectar'}</Button>
-      {connection ? (
-        <Button secondary disabled={Boolean(working)} onPress={() => void disconnect()}>Desconectar y volver a la demo</Button>
+    <View style={ui.card}>
+      <Section title={serviceNames[service]} detail={profile ? 'Guardado' : undefined} />
+      <Text style={ui.muted}>{descriptions[service]}</Text>
+      <Feedback text={task.error} error />
+      {!supported ? <Text style={ui.muted}>Disponible en la compilación nativa de Android.</Text> : null}
+      {supported && !editing ? (
+        <Button secondary onPress={() => {
+          setInput(profile ?? { host: '', secret: '' });
+          setPrivateKey(profile?.secret.startsWith('-----BEGIN ') ?? false);
+          setEditing(true);
+        }}>{profile ? 'Editar conexión' : 'Configurar ' + serviceNames[service]}</Button>
       ) : null}
-    </>
+      {supported && editing ? (
+        <>
+          <Field label={http ? 'Dirección HTTPS' : 'Servidor o IP'} {...fields('host')}
+            placeholder={http ? 'https://servidor.example.com' : '192.168.1.10'} keyboardType="url" />
+          {!http ? <>
+            <Field label="Puerto" {...fields('port')} keyboardType="number-pad" placeholder={service === 'ssh' ? '22' : '445'} />
+            <Field label="Usuario" {...fields('user')} />
+          </> : null}
+          {service === 'samba' ? <>
+            <Field label="Recurso compartido" {...fields('share')} placeholder="documentos" />
+            <Field label="Dominio (opcional)" {...fields('domain')} placeholder="WORKGROUP" />
+          </> : null}
+          {service === 'ssh' ? (
+            <Field label="Huella ECDSA SHA256" {...fields('fingerprint')} placeholder="SHA256:…" />
+          ) : null}
+          {service === 'ssh' ? (
+            <Button secondary disabled={task.busy} onPress={() => {
+              setPrivateKey(!privateKey);
+              setInput(previous => ({ ...previous, secret: '' }));
+            }}>{privateKey ? 'Usar contraseña' : 'Usar clave privada'}</Button>
+          ) : null}
+          <Field key={privateKey ? 'key' : 'secret'} label={service === 'wireguard' ? 'Token' : privateKey ? 'Clave privada OpenSSH' : 'Contraseña'}
+            {...fields('secret')} secureTextEntry={!privateKey} multiline={privateKey} />
+          <Button disabled={task.busy} onPress={() => void task.run(async () => {
+            await save(service, input);
+            setEditing(false);
+          })}>{task.busy ? 'Probando conexión…' : 'Probar y guardar'}</Button>
+          <Button secondary disabled={task.busy} onPress={() => setEditing(false)}>Cancelar</Button>
+        </>
+      ) : null}
+      {profile && !editing ? <Button secondary disabled={task.busy} onPress={() => setPending({
+        title: 'Quitar conexión',
+        detail: 'Se elimina la configuración de ' + serviceNames[service] + ' de este dispositivo.',
+        execute: () => void task.run(() => remove(service)),
+      })}>Quitar conexión</Button> : null}
+      <Confirm pending={pending} onClose={() => setPending(null)} />
+    </View>
   );
 }
 
 export default function Ajustes() {
-  const { connection } = useDashboard();
+  const { canConfigure, ready, loadError, profiles } = useIntegrations();
   return (
     <Screen>
       <Text accessibilityRole="header" style={ui.display}>Ajustes</Text>
-      <Section title="Home Assistant" />
-      {Platform.OS === 'web' ? (
+      <Section title="Conexiones" />
+      <Feedback text={loadError} error />
+      {!canConfigure ? (
         <View style={ui.card}>
           <Icon name="cellphone" />
-          <Text style={ui.rowTitle}>Vista de demostración</Text>
-          <Text style={ui.muted}>Abre Nexo en Android o iOS para conectar Home Assistant y guardar el token en el dispositivo.</Text>
+          <Text style={ui.rowTitle}>Vista de navegador</Text>
+          <Text style={ui.muted}>Abre Nexo en el móvil para guardar y probar tus propias conexiones.</Text>
         </View>
-      ) : (
-        <>
-          <Text style={ui.muted}>Conecta tu instancia para ver dispositivos y ejecutar las acciones que ya tengas configuradas.</Text>
-          <ConnectionForm key={connection?.url ?? 'demo'} connection={connection} />
-        </>
-      )}
+      ) : ready ? (Object.keys(serviceNames) as Service[]).map(service => (
+        <Form key={service} service={service} profile={profiles[service]} />
+      )) : <Text style={ui.muted}>Cargando conexiones…</Text>}
     </Screen>
   );
 }

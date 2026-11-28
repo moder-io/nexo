@@ -1,9 +1,8 @@
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, EntityList, Icon, Screen, Section, ui, type IconName } from '../components/panel';
-import { useDashboard } from '../lib/dashboard';
+import { colors, Icon, Screen, Section, ui, type IconName } from '../components/panel';
+import { useIntegrations } from '../lib/integrations';
 import { useDirectServers } from '../lib/direct-servers';
-import { domainOf, isOnline } from '../lib/home-assistant';
 
 function SummaryCard({ title, value, detail, icon, onPress }: {
   title: string; value: string; detail: string; icon: IconName; onPress: () => void;
@@ -26,15 +25,12 @@ function SummaryCard({ title, value, detail, icon, onPress }: {
 
 export default function Index() {
   const router = useRouter();
-  const { connection, servers, home, snapshot, working, refresh } = useDashboard();
+  const { profiles } = useIntegrations();
   const direct = useDirectServers();
-  const demo = !connection && !direct.servers.length;
-  const monitors = (connection || demo ? servers : []).filter(entity => ['binary_sensor', 'device_tracker', 'switch'].includes(domainOf(entity)));
-  const devices = (connection || demo ? home : []).filter(entity => ['light', 'switch', 'fan'].includes(domainOf(entity)));
-  const time = (connection || demo ? snapshot.refreshedAt : direct.refreshedAt)?.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-  const status = demo ? 'Modo demo' : connection ? (snapshot.stale ? 'Sin conexión' : 'Conectado') : 'Servidores directos';
-  const online = monitors.filter(isOnline).length + direct.servers.filter(server => direct.statuses[server.id]?.state === 'online').length;
-  const total = monitors.length + direct.servers.length;
+  const time = direct.refreshedAt?.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  const online = direct.servers.filter(server => direct.statuses[server.id]?.state === 'online').length;
+  const total = direct.servers.length;
+  const serviceCount = Object.values(profiles).filter(Boolean).length;
   return (
     <Screen>
       <View style={ui.section}>
@@ -42,21 +38,18 @@ export default function Index() {
           <View style={styles.logo}><Icon name="connection" color={colors.dark} size={24} /></View>
           <Text style={styles.brandText}>Nexo</Text>
         </View>
-        <Text style={styles.mode}>{status}</Text>
+        <Text style={styles.mode}>{total || serviceCount ? 'Panel de red' : 'Sin conexiones'}</Text>
       </View>
       <View style={styles.hero}>
         <View importantForAccessibility="no-hide-descendants" style={styles.orbitOuter} />
         <View importantForAccessibility="no-hide-descendants" style={styles.orbitInner} />
         <View style={styles.heroMark}><Icon name="lan-connect" color="#475D24" size={39} /></View>
         <Text accessibilityRole="header" style={styles.heroTitle}>{'Tu centro\nde control'}</Text>
-        <Text style={styles.heroDetail}>Casa y servidores desde el móvil.</Text>
+        <Text style={styles.heroDetail}>Servidores, red y archivos desde el móvil.</Text>
         <View style={styles.heroFooter}>
-          <Text style={styles.heroStatus}>{time ? 'Actualizado a las ' + time : demo ? 'Datos de demostración' : 'Consulta el estado de tus equipos'}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Actualizar panel" disabled={Boolean(working || direct.working)}
-            onPress={() => {
-              if (demo || connection) void refresh();
-              if (direct.servers.length) void direct.refreshAll();
-            }} style={styles.refresh}>
+          <Text style={styles.heroStatus}>{time ? 'Servidores actualizados a las ' + time : 'Gestiona tu infraestructura'}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Actualizar panel" disabled={!total || Boolean(direct.working)}
+            onPress={() => void direct.refreshAll()} style={styles.refresh}>
             <Icon name="refresh" color={colors.dark} size={22} />
           </Pressable>
         </View>
@@ -65,11 +58,14 @@ export default function Index() {
       <View style={styles.metrics}>
         <SummaryCard title="Servidores" value={total ? online + '/' + total : '–'}
           detail="en línea" icon="server" onPress={() => router.push('/servidores')} />
-        <SummaryCard title="Dispositivos" value={String(devices.filter(entity => entity.state === 'on').length)}
-          detail="encendidos" icon="lightbulb-outline" onPress={() => router.push('/casa')} />
+        <SummaryCard title="Conexiones" value={String(serviceCount)}
+          detail="configuradas" icon="lan" onPress={() => router.push('/ajustes')} />
       </View>
-      <Section title="Control rápido" detail="Ver casa" onPress={() => router.push('/casa')} />
-      <EntityList entities={devices.slice(0, 3)} empty="Tus luces, enchufes y ventiladores aparecerán aquí." />
+      <Section title="Accesos" />
+      <View style={styles.metrics}>
+        <SummaryCard title="Red" value="DNS" detail="y VPN" icon="shield-outline" onPress={() => router.push('/red')} />
+        <SummaryCard title="Archivos" value="SMB" detail="Samba" icon="folder-outline" onPress={() => router.push('/archivos')} />
+      </View>
     </Screen>
   );
 }

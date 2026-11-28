@@ -1,0 +1,178 @@
+import { fetch } from 'expo/fetch';
+
+export type Profile = {
+  host: string;
+  secret: string;
+  user?: string;
+  port?: string;
+  domain?: string;
+  share?: string;
+  fingerprint?: string;
+};
+
+export type Service = 'pihole' | 'wireguard' | 'samba' | 'ssh';
+
+export const serviceNames: Record<Service, string> = {
+  pihole: 'Pi-hole', wireguard: 'WireGuard', samba: 'Samba', ssh: 'SSH',
+};
+
+export function validateProfile(service: Service, input: Profile): Profile {
+  const host = input.host.trim().replace(/\/$/, '');
+  const secret = input.secret ?? '';
+  const user = input.user?.trim() ?? '';
+  if (service === 'pihole' || service === 'wireguard') {
+    if (!/^https:\/\/(?:[a-z\d.-]+|\[[a-f\d:]+\])(?::\d{1,5})?$/i.test(host) || host.length > 240) {
+      throw new Error('Introduce la dirección HTTPS del servicio, sin rutas ni parámetros.');
+    }
+    const port = host.match(/:(\d+)$/)?.[1];
+    if (port && (Number(port) < 1 || Number(port) > 65535)) throw new Error('El puerto no es válido.');
+    if (service === 'wireguard' && !/^[A-Za-z0-9_-]{32,128}$/.test(secret.trim())) {
+      throw new Error('Introduce el token del servicio de WireGuard.');
+    }
+    if (secret.length > 600) throw new Error('La contraseña supera el tamaño admitido.');
+    return { host, secret: service === 'wireguard' ? secret.trim() : secret };
+  }
+  if (!/^(?:[a-z\d.-]+|[a-f\d:]+)$/i.test(host) || host.length > 240) {
+    throw new Error('Introduce una IP o un nombre de servidor.');
+  }
+  const port = input.port?.trim() || (service === 'samba' ? '445' : '22');
+  if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+    throw new Error('El puerto no es válido.');
+  }
+  if (!user || user.length > 120 || secret.length > 1400) throw new Error('Revisa el usuario y la credencial.');
+  if (service === 'ssh') {
+    const fingerprint = input.fingerprint?.trim().replace(/=+$/, '') ?? '';
+    if (!/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint)) throw new Error('Introduce la huella ECDSA con el prefijo SHA256:.');
+    if (!secret) throw new Error('Indica una contraseña o una clave privada.');
+    return { host, port, user, secret: secret.startsWith('-----BEGIN ') ? secret.trim() : secret, fingerprint };
+  }
+  const share = input.share?.trim() ?? '';
+  if (!share || share.length > 255 || share === '.' || share === '..' || /[\\/:*?"<>|\u0000-\u001f]/.test(share)) {
+    throw new Error('Introduce el nombre del recurso compartido. Ejemplo: documentos.');
+  }
+  const domain = input.domain?.trim() ?? '';
+  if (domain.length > 120) throw new Error('Revisa el dominio de Samba.');
+  return { host, port, user, secret, share, domain };
+}
+
+class HttpError extends Error {
+  constructor(public readonly status: number) {
+    super(status === 401 || status === 403
+      ? 'El servidor rechazó las credenciales o los permisos.'
+      : 'El servidor devolvió HTTP ' + status + '.');
+  }
+}
+
+async function json<T>(origin: string, path: string, method: 'GET' | 'POST' | 'DELETE', headers?: Record<string, string>, body?: object) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(origin + path, {
+        method, credentials: 'omit', redirect: 'error', signal: controller.signal,
+        headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new Error('No se pudo conectar. Revisa la red, la dirección y el certificado HTTPS.');
+    }
+    if (!response.ok) throw new HttpError(response.status);
+    if (response.status === 204) return undefined as T;
+    try {
+      return await response.json() as T;
+    } catch {
+      throw new Error('El servicio no devolvió una respuesta JSON válida.');
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type DomainRule = { domain: string; type: 'allow' | 'deny'; enabled: boolean; readonly?: boolean };
+type PiHoleStats = { queries?: { total?: number; blocked?: number }; gravity?: { domains_being_blocked?: number } };
+type Blocking = { blocking?: 'enabled' | 'disabled' | 'failed' | 'unknown'; timer?: number | null };
+type DomainReply = { domains?: (DomainRule & { kind?: string })[] };
+
+async function withPiHole<T>(profile: Profile, operation: (headers: Record<string, string>) => Promise<T>) {
+  const auth = await json<{ session?: { sid?: string | null; valid?: boolean } }>(
+    profile.host, '/api/auth', profile.secret ? 'POST' : 'GET', undefined,
+    profile.secret ? { password: profile.secret } : undefined,
+  );
+  if (!auth?.session?.valid) throw new Error('Pi-hole v6 no aceptó la sesión. Para 2FA utiliza una contraseña de aplicación.');
+  const sid = auth.session.sid;
+  const headers: Record<string, string> = sid ? { 'X-FTL-SID': sid } : {};
+  try {
+    return await operation(headers);
+  } finally {
+    if (sid) await json(profile.host, '/api/auth', 'DELETE', headers).catch(() => {});
+  }
+}
+
+async function piHoleSnapshot(profile: Profile, headers: Record<string, string>) {
+  const [stats, blocking, domains] = await Promise.all([
+    json<PiHoleStats>(profile.host, '/api/stats/summary', 'GET', headers),
+    json<Blocking>(profile.host, '/api/dns/blocking', 'GET', headers),
+    json<DomainReply>(profile.host, '/api/domains', 'GET', headers),
+  ]);
+  if (!stats?.queries || !blocking?.blocking || !Array.isArray(domains?.domains)) {
+    throw new Error('La versión de Pi-hole no devolvió los datos esperados.');
+  }
+  return { stats, blocking, domains: domains.domains.filter(rule =>
+    rule?.kind === 'exact' && typeof rule?.domain === 'string' && ['allow', 'deny'].includes(rule.type)) };
+}
+
+export const readPiHole = (profile: Profile) => withPiHole(profile, headers => piHoleSnapshot(profile, headers));
+
+export function changeBlocking(profile: Profile, enabled: boolean) {
+  return withPiHole(profile, async headers => {
+    await json<Blocking>(profile.host, '/api/dns/blocking', 'POST', headers, { blocking: enabled, timer: enabled ? null : 300 });
+    return piHoleSnapshot(profile, headers);
+  });
+}
+
+export function editDomain(profile: Profile, type: DomainRule['type'], value: string, remove = false) {
+  const domain = value.trim().toLowerCase().replace(/\.$/, '');
+  if (domain.length > 253 || !/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(domain)) {
+    throw new Error('Introduce un dominio válido, como ejemplo.com.');
+  }
+  return withPiHole(profile, async headers => {
+    const path = '/api/domains/' + type + '/exact';
+    if (remove) await json(profile.host, path + '/' + encodeURIComponent(domain), 'DELETE', headers);
+    else await json(profile.host, path, 'POST', headers, { domain, comment: 'Nexo', enabled: true });
+    return piHoleSnapshot(profile, headers);
+  });
+}
+
+export type Peer = {
+  publicKey: string;
+  allowedIps: string[];
+  paused: boolean;
+  lastHandshake: number;
+  receivedBytes: number;
+  sentBytes: number;
+};
+type WireGuardStatus = { interface: string; peers: Peer[] };
+
+const bearer = (profile: Profile) => ({ Authorization: 'Bearer ' + profile.secret });
+
+export async function readWireGuard(profile: Profile) {
+  const data = await json<WireGuardStatus>(profile.host, '/v1/wireguard', 'GET', bearer(profile));
+  if (typeof data?.interface !== 'string' || !Array.isArray(data?.peers)
+    || data.peers.some(peer => typeof peer?.publicKey !== 'string' || !Array.isArray(peer?.allowedIps))) {
+    throw new Error('Comprueba que el servicio de WireGuard de Nexo esté instalado en la Raspberry.');
+  }
+  return data;
+}
+
+export async function togglePeer(profile: Profile, peer: Peer) {
+  await json(profile.host, '/v1/wireguard/' + (peer.paused ? 'resume' : 'pause'), 'POST', bearer(profile), { publicKey: peer.publicKey });
+  return readWireGuard(profile);
+}
+
+export function formatBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  if (bytes < 1024) return bytes + ' B';
+  const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), 4);
+  return (bytes / 1024 ** unit).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' ' + ['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit];
+}
