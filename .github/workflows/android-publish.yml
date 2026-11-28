@@ -1,0 +1,90 @@
+name: Publish locally signed Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/releases/android-signature.json.gz
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: input
+        name: Read and verify the build reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          manifest=.github/releases/android-signature.json.gz
+          if [[ ! -f "$manifest" ]]; then
+            exit 0
+          fi
+          run_id="$(gzip -dc "$manifest" | jq -er '.runId | numbers | select(. > 0 and floor == .)')"
+          build_sha="$(gzip -dc "$manifest" | jq -er '.buildSha | select(test("^[a-f0-9]{40}$"))')"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" |
+            jq -e --arg sha "$build_sha" '.head_sha == $sha and .conclusion == "success" and .head_branch == "main"' >/dev/null
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "build-sha=$build_sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: steps.input.outputs.run-id != ''
+        with:
+          name: nexo-android-signing-input
+          run-id: ${{ steps.input.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: release
+      - name: Restore and verify the signed APK
+        if: steps.input.outputs.run-id != ''
+        run: |
+          version="$(jq -er '.expo.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' app.json)"
+          apk="Nexo-v$version-Android.apk"
+          python - "$apk" <<'PY'
+          import base64
+          import gzip
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          with gzip.open(".github/releases/android-signature.json.gz", "rt") as payload:
+              manifest = json.load(payload)
+          unsigned = Path("release/app-release.apk").read_bytes()
+          if hashlib.sha256(unsigned).hexdigest() != manifest["inputSha256"]:
+              raise SystemExit("Build input checksum mismatch")
+          result = bytearray()
+          for chunk in manifest["chunks"]:
+              if "copy" in chunk:
+                  start, size = chunk["copy"]
+                  if not 0 <= start <= start + size <= len(unsigned):
+                      raise SystemExit("Invalid build input range")
+                  result.extend(unsigned[start:start + size])
+              else:
+                  result.extend(base64.b64decode(chunk["data"], validate=True))
+          if hashlib.sha256(result).hexdigest() != manifest["outputSha256"]:
+              raise SystemExit("Signed APK checksum mismatch")
+          (Path("release") / sys.argv[1]).write_bytes(result)
+          PY
+
+          toolchain="$ANDROID_HOME/build-tools/36.0.0"
+          "$toolchain/apksigner" verify --verbose --print-certs "release/$apk" > release/signature.txt
+          cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release/signature.txt)"
+          test "$cert" = 'f2533ae24a293a1d476a0bf688d49590c4f65ff9704e3385e7b4c7ef93ece811'
+          "$toolchain/aapt" dump badging "release/$apk" | grep -F "package: name='io.moder.nexo' versionCode='3' versionName='$version'" > /dev/null
+          (cd release && sha256sum "$apk" > SHA256SUMS.txt)
+      - name: Publish release
+        if: steps.input.outputs.run-id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_SHA: ${{ steps.input.outputs.build-sha }}
+        run: |
+          version="$(jq -er '.expo.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' app.json)"
+          gh release create "v$version" "release/Nexo-v$version-Android.apk" release/SHA256SUMS.txt \
+            --target "$BUILD_SHA" --title "Nexo $version · Android" \
+            --notes 'Añade compatibilidad con autoridades certificadoras instaladas por el usuario en Android para conexiones HTTPS.'
