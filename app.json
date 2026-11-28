@@ -37,7 +37,22 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "packagingOptions": {
+              "exclude": [
+                "META-INF/versions/**/OSGI-INF/MANIFEST.MF"
+              ],
+              "merge": [
+                "META-INF/LICENSE.txt"
+              ]
+            }
+          }
+        }
+      ]
     ],
     "scheme": "nexo"
   }

@@ -15,8 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-release
-  cancel-in-progress: false
+  group: android-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   android:
