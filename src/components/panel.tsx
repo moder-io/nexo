@@ -4,7 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export const colors = {
-  bg: '#111310', panel: '#1B1E19', line: '#30352A', white: '#F3F4EA',
+  bg: '#101310', panel: '#1B201B', line: '#354036', white: '#F4F7F0',
   dim: '#A8B0A0', lime: '#D9FC76', dark: '#1B2709', bad: '#FFAA98',
 };
 
@@ -23,6 +23,24 @@ export function Screen({ children }: { children: ReactNode }) {
         {children}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+export function PageHeader({ title, icon }: { title: string; icon: IconName }) {
+  return (
+    <View style={ui.pageHeader}>
+      <Text accessibilityRole="header" style={ui.display}>{title}</Text>
+      <View style={ui.entityIcon}><Icon name={icon} /></View>
+    </View>
+  );
+}
+
+export function Metric({ value, label }: { value: string; label: string }) {
+  return (
+    <View style={ui.metric}>
+      <Text style={ui.metricValue}>{value}</Text>
+      <Text style={ui.muted}>{label}</Text>
+    </View>
   );
 }
 
@@ -78,12 +96,16 @@ export function Feedback({ text, error }: { text: string; error?: boolean }) {
 
 export const ui = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  scroll: { width: '100%', maxWidth: 620, alignSelf: 'center', paddingHorizontal: 22, paddingTop: 16, paddingBottom: 22, gap: 18 },
-  display: { color: colors.white, fontSize: 36, lineHeight: 40, fontWeight: '800', letterSpacing: -1.9 },
-  muted: { color: colors.dim, fontSize: 13, lineHeight: 19 },
+  scroll: { width: '100%', maxWidth: 620, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 30, gap: 16 },
+  pageHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 2 },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  metric: { flex: 1, minWidth: 100, padding: 11, backgroundColor: colors.bg, borderRadius: 12, gap: 3 },
+  metricValue: { color: colors.lime, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  display: { color: colors.white, flexShrink: 1, fontSize: 36, lineHeight: 40, fontWeight: '800', letterSpacing: -1.9 },
+  muted: { color: colors.dim, fontSize: 14, lineHeight: 20 },
   section: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   sectionTitle: { color: colors.white, fontSize: 20, fontWeight: '700', letterSpacing: -.5, flexShrink: 1 },
-  card: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: 19, padding: 15, gap: 9 },
+  card: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: 18, padding: 16, gap: 12 },
   link: { color: colors.lime, fontSize: 12, fontWeight: '700' },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 34 },
   list: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: 19, paddingHorizontal: 12 },

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Field } from '../components/field';
-import { Button, Confirm, Feedback, Icon, Screen, Section, ui, type PendingAction } from '../components/panel';
+import { Button, Confirm, Feedback, Icon, PageHeader, Screen, Section, ui, type PendingAction } from '../components/panel';
 import { useIntegrations } from '../lib/integrations';
 import { nativeNetwork } from '../lib/native-network';
 import { serviceNames, validateProfile, type Profile, type Service } from '../lib/network-api';
@@ -14,10 +14,12 @@ const descriptions: Record<Service, string> = {
   ssh: 'La primera conexión te pedirá que verifiques la huella del servidor.',
 };
 
-function Form({ service, profile }: { service: Service; profile?: Profile }) {
+function Form({ service, profile, sshId, onDone }: {
+  service: Service; profile?: Profile; sshId?: string; onDone?: () => void;
+}) {
   const { save, remove } = useIntegrations();
   const task = useServiceTask();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(Boolean(onDone));
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [privateKey, setPrivateKey] = useState(profile?.secret.startsWith('-----BEGIN ') ?? false);
   const [input, setInput] = useState<Profile>(profile ?? { host: '', secret: '' });
@@ -39,7 +41,7 @@ function Form({ service, profile }: { service: Service; profile?: Profile }) {
     const sameEndpoint = profile?.host.toLowerCase() === candidate.host.toLowerCase()
       && Number(profile?.port) === Number(candidate.port);
     if (service !== 'ssh' || (sameEndpoint && profile?.fingerprint)) {
-      await save(service, { ...candidate, fingerprint: profile?.fingerprint });
+      await save(service, { ...candidate, fingerprint: profile?.fingerprint }, sshId);
       setEditing(false);
       return;
     }
@@ -51,16 +53,20 @@ function Form({ service, profile }: { service: Service; profile?: Profile }) {
       detail: host + ':' + port + '\n\nECDSA · ' + fingerprint
         + '\n\nCompara esta huella con la del servidor desde una consola de confianza. Confirma solo si coinciden.',
       execute: () => void task.run(async () => {
-        await save(service, { ...candidate, fingerprint });
+        await save(service, { ...candidate, fingerprint }, sshId);
         setEditing(false);
+        onDone?.();
       }),
     });
   }
 
   return (
     <View style={ui.card}>
-      <Section title={serviceNames[service]} detail={profile ? 'Guardado' : undefined} />
-      <Text style={ui.muted}>{descriptions[service]}</Text>
+      <Section title={service === 'ssh' ? profile?.name || profile?.host || 'Nuevo servidor SSH' : serviceNames[service]}
+        detail={profile && service !== 'ssh' ? 'Guardado' : undefined} />
+      <Text style={ui.muted}>{service === 'ssh' && profile
+        ? profile.user + ' · ' + profile.host + ':' + profile.port
+        : descriptions[service]}</Text>
       <Feedback text={task.error} error />
       {!supported ? <Text style={ui.muted}>Disponible en la compilación nativa de Android.</Text> : null}
       {supported && !editing ? (
@@ -72,6 +78,7 @@ function Form({ service, profile }: { service: Service; profile?: Profile }) {
       ) : null}
       {supported && editing ? (
         <>
+          {service === 'ssh' ? <Field label="Nombre (opcional)" {...fields('name')} maxLength={60} placeholder="Raspberry" /> : null}
           <Field label={http ? 'Dirección HTTPS' : 'Servidor o IP'} {...fields('host')}
             placeholder={http ? 'https://servidor.example.com' : '192.168.1.10'} keyboardType="url" />
           {!http ? <>
@@ -91,13 +98,13 @@ function Form({ service, profile }: { service: Service; profile?: Profile }) {
           <Field key={privateKey ? 'key' : 'secret'} label={service === 'wireguard' ? 'Token' : privateKey ? 'Clave privada OpenSSH' : 'Contraseña'}
             {...fields('secret')} secureTextEntry={!privateKey} multiline={privateKey} />
           <Button disabled={task.busy} onPress={() => void task.run(saveConnection)}>{task.busy ? 'Probando conexión…' : 'Probar y guardar'}</Button>
-          <Button secondary disabled={task.busy} onPress={() => setEditing(false)}>Cancelar</Button>
+          <Button secondary disabled={task.busy} onPress={() => { setEditing(false); onDone?.(); }}>Cancelar</Button>
         </>
       ) : null}
       {profile && !editing ? <Button secondary disabled={task.busy} onPress={() => setPending({
         title: 'Quitar conexión',
-        detail: 'Se elimina la configuración de ' + serviceNames[service] + ' de este dispositivo.',
-        execute: () => void task.run(() => remove(service)),
+        detail: 'Se elimina la conexión de ' + (profile.name || profile.host) + ' de este dispositivo.',
+        execute: () => void task.run(() => remove(service, sshId)),
       })}>Quitar conexión</Button> : null}
       <Confirm pending={pending} onClose={() => setPending(null)} />
     </View>
@@ -105,11 +112,11 @@ function Form({ service, profile }: { service: Service; profile?: Profile }) {
 }
 
 export default function Ajustes() {
-  const { canConfigure, ready, loadError, profiles } = useIntegrations();
+  const { canConfigure, ready, loadError, profiles, sshServers } = useIntegrations();
+  const [addingSsh, setAddingSsh] = useState(false);
   return (
     <Screen>
-      <Text accessibilityRole="header" style={ui.display}>Ajustes</Text>
-      <Section title="Conexiones" />
+      <PageHeader title="Ajustes" icon="tune-variant" />
       <Feedback text={loadError} error />
       {!canConfigure ? (
         <View style={ui.card}>
@@ -117,9 +124,20 @@ export default function Ajustes() {
           <Text style={ui.rowTitle}>Vista de navegador</Text>
           <Text style={ui.muted}>Abre Nexo en el móvil para guardar y probar tus propias conexiones.</Text>
         </View>
-      ) : ready ? (Object.keys(serviceNames) as Service[]).map(service => (
-        <Form key={service} service={service} profile={profiles[service]} />
-      )) : <Text style={ui.muted}>Cargando conexiones…</Text>}
+      ) : ready ? (
+        <>
+          <Section title="Servidores SSH" detail={String(sshServers.length)} />
+          {sshServers.map(({ id, profile }) => <Form key={id} service="ssh" profile={profile} sshId={id} />)}
+          {nativeNetwork ? addingSsh
+            ? <Form service="ssh" onDone={() => setAddingSsh(false)} />
+            : <Button onPress={() => setAddingSsh(true)}>Añadir servidor SSH</Button>
+            : <Text style={ui.muted}>SSH está disponible en la compilación nativa de Android.</Text>}
+          <Section title="Red y archivos" />
+          {(['pihole', 'wireguard', 'samba'] as const).map(service => (
+            <Form key={service} service={service} profile={profiles[service]} />
+          ))}
+        </>
+      ) : <Text style={ui.muted}>Cargando conexiones…</Text>}
     </Screen>
   );
 }

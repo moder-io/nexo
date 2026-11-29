@@ -77,6 +77,8 @@ class WireGuard:
             networks = self.allowed_networks()
             handshakes = self.peer_table("latest-handshakes")
             transfers = self.peer_table("transfer")
+            endpoints = self.peer_table("endpoints")
+            keepalives = self.peer_table("persistent-keepalive")
             saved = self.read_state()
             return {
                 "interface": self.interface,
@@ -88,6 +90,10 @@ class WireGuard:
                         "lastHandshake": int(handshakes.get(key, ["0"])[0]),
                         "receivedBytes": int(transfers.get(key, ["0", "0"])[0]),
                         "sentBytes": int(transfers.get(key, ["0", "0"])[1]),
+                        "endpoint": next((value for value in endpoints.get(key, [])
+                                          if value != "(none)"), None),
+                        "keepaliveSeconds": next((int(value) for value in keepalives.get(key, [])
+                                                  if value.isdecimal()), 0),
                     }
                     for key, ips in networks.items()
                 ],

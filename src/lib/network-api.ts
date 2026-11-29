@@ -8,6 +8,7 @@ export type Profile = {
   domain?: string;
   share?: string;
   fingerprint?: string;
+  name?: string;
 };
 
 export type Service = 'pihole' | 'wireguard' | 'samba' | 'ssh';
@@ -44,7 +45,9 @@ export function validateProfile(service: Service, input: Profile): Profile {
     const fingerprint = input.fingerprint?.trim().replace(/=+$/, '') ?? '';
     if (fingerprint && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint)) throw new Error('La huella SSH guardada no es válida.');
     if (!secret) throw new Error('Indica una contraseña o una clave privada.');
-    return { host, port, user, secret: secret.startsWith('-----BEGIN ') ? secret.trim() : secret, fingerprint };
+    const name = input.name?.trim() ?? '';
+    if (name.length > 60) throw new Error('El nombre del servidor admite hasta 60 caracteres.');
+    return { host, port, user, secret: secret.startsWith('-----BEGIN ') ? secret.trim() : secret, fingerprint, name };
   }
   const share = input.share?.trim() ?? '';
   if (!share || share.length > 255 || share === '.' || share === '..' || /[\\/:*?"<>|\u0000-\u001f]/.test(share)) {
@@ -124,9 +127,31 @@ async function piHoleSnapshot(profile: Profile, headers: Record<string, string>)
 
 export const readPiHole = (profile: Profile) => withPiHole(profile, headers => piHoleSnapshot(profile, headers));
 
-export function changeBlocking(profile: Profile, enabled: boolean) {
+export type PiHoleActivity = 'domains' | 'blocked' | 'clients';
+
+export function readPiHoleActivity(profile: Profile, activity: PiHoleActivity) {
   return withPiHole(profile, async headers => {
-    await json<Blocking>(profile.host, '/api/dns/blocking', 'POST', headers, { blocking: enabled, timer: enabled ? null : 300 });
+    const path = '/api/stats/top_' + (activity === 'clients' ? 'clients' : 'domains')
+      + '?count=10&blocked=' + (activity === 'blocked');
+    const reply = await json<{
+      clients?: { ip: string; name?: string | null; count: number }[];
+      domains?: { domain: string; count: number }[];
+    }>(profile.host, path, 'GET', headers);
+    const rows = activity === 'clients' ? reply?.clients : reply?.domains;
+    if (!Array.isArray(rows)) throw new Error('Pi-hole no devolvió la actividad solicitada.');
+    return rows.flatMap(row => {
+      if (!row || !Number.isFinite(row.count)) return [];
+      const id = 'ip' in row ? row.ip : row.domain;
+      if (typeof id !== 'string' || !id) return [];
+      const label = 'ip' in row && typeof row.name === 'string' && row.name ? row.name : id;
+      return [{ id, label, count: row.count }];
+    });
+  });
+}
+
+export function changeBlocking(profile: Profile, enabled: boolean, seconds = 300) {
+  return withPiHole(profile, async headers => {
+    await json<Blocking>(profile.host, '/api/dns/blocking', 'POST', headers, { blocking: enabled, timer: enabled ? null : seconds });
     return piHoleSnapshot(profile, headers);
   });
 }
@@ -151,6 +176,8 @@ export type Peer = {
   lastHandshake: number;
   receivedBytes: number;
   sentBytes: number;
+  endpoint?: string | null;
+  keepaliveSeconds?: number;
 };
 type WireGuardStatus = { interface: string; peers: Peer[] };
 

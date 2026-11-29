@@ -4,8 +4,8 @@ Panel móvil para servidores, red y archivos. La app guarda las conexiones y cre
 
 | Pantalla | Funciones |
 | --- | --- |
-| **Servidores** | Terminal SSH en Android con una sesión persistente. |
-| **Red** | Estadísticas, filtrado y dominios de Pi-hole v6. Clientes y tráfico de una interfaz WireGuard manual. |
+| **Servidores** | Varios servidores SSH en Android con una terminal por conexión seleccionada. |
+| **Red** | Actividad DNS y filtrado de Pi-hole v6. Clientes, búsqueda y tráfico de una interfaz WireGuard manual. |
 | **Archivos** | Explorar Samba, crear carpetas, subir archivos y descargar o compartirlos desde Android. |
 | **Ajustes** | Probar, guardar, editar y quitar las conexiones. |
 
@@ -20,7 +20,7 @@ El comando requiere el SDK de Android y un emulador o un móvil con depuración 
 
 ## Pi-hole v6
 
-En **Ajustes → Pi-hole**, introduce el origen HTTPS de Pi-hole y la contraseña de aplicación o cuenta. Usa una contraseña de aplicación si activaste 2FA. La conexión necesita un certificado HTTPS de confianza para Android. En **Red**, puedes consultar el bloqueo y las estadísticas DNS, pausar el filtro durante cinco minutos, reactivarlo y gestionar reglas de dominios exactos. Si la contraseña de aplicación no tiene permisos para un cambio, revisa los permisos en tu instalación de Pi-hole.
+En **Ajustes → Pi-hole**, introduce el origen HTTPS de Pi-hole y la contraseña de aplicación o cuenta. Usa una contraseña de aplicación si activaste 2FA. La conexión necesita un certificado HTTPS de confianza para Android. En **Red**, puedes consultar el bloqueo y las estadísticas DNS, pausar el filtro durante 5, 15, 30 o 60 minutos, reactivarlo y gestionar reglas de dominios exactos. En **Actividad DNS** puedes consultar los diez primeros dominios permitidos, dominios bloqueados y clientes. Si la contraseña de aplicación no tiene permisos para un cambio, revisa los permisos en tu instalación de Pi-hole.
 
 [Documentación de la API de Pi-hole](https://docs.pi-hole.net/api/)
 
@@ -56,7 +56,7 @@ Nexo consulta un servicio pequeño que se ejecuta junto a WireGuard. Configura l
 
 3. Lee el token con `sudo cat /etc/nexo-wireguard/token` en tu Raspberry y guárdalo en Nexo.
 
-En **Red**, puedes ver el último contacto y el tráfico acumulado de cada cliente. Al pausar un cliente, el servicio retira temporalmente sus `AllowedIPs` de la interfaz en ejecución. La acción **Reanudar** los restaura. Si vuelves a cargar la interfaz desde su configuración, se aplican las redes de esa configuración. Haz estas operaciones desde la LAN si quieres conservar acceso a la Raspberry al pausar el cliente del móvil. Si usas `SaveConfig=true` con `wg-quick`, reanuda los clientes antes de bajar la interfaz para conservar sus redes al guardar.
+En **Red**, puedes ver los totales de tráfico, buscar clientes y filtrar los pausados o los que tuvieron contacto en los últimos tres minutos al consultar. La versión actual del servicio muestra además el endpoint y el intervalo keepalive de cada cliente. Si ya lo tienes instalado, repite el comando de instalación del script y reinicia con `sudo systemctl restart nexo-wireguard.service` para ver esos detalles. Al pausar un cliente, el servicio retira temporalmente sus `AllowedIPs` de la interfaz en ejecución. La acción **Reanudar** los restaura. Si vuelves a cargar la interfaz desde su configuración, se aplican las redes de esa configuración. Haz estas operaciones desde la LAN si quieres conservar acceso a la Raspberry al pausar el cliente del móvil. Si usas `SaveConfig=true` con `wg-quick`, reanuda los clientes antes de bajar la interfaz para conservar sus redes al guardar.
 
 [Manual de WireGuard](https://github.com/WireGuard/wireguard-tools/blob/master/src/man/wg.8)
 
@@ -66,7 +66,7 @@ En **Ajustes → Samba**, añade el nombre o IP del servidor, el nombre del recu
 
 ## SSH en Android
 
-En **Ajustes → SSH**, indica el servidor, el usuario y una contraseña o clave privada OpenSSH sin frase de paso. En la primera conexión, compara la huella ECDSA que muestra Nexo con la que obtengas desde una consola de confianza del servidor:
+En **Ajustes → Añadir servidor SSH**, indica el servidor, el usuario y una contraseña o clave privada OpenSSH sin frase de paso. Puedes guardar varias conexiones y ponerles nombres para identificarlas. En la primera conexión, compara la huella ECDSA que muestra Nexo con la que obtengas desde una consola de confianza del servidor:
 
 ```bash
 ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256
@@ -74,7 +74,7 @@ ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256
 
 Confirma si coinciden. Nexo guarda la huella y bloquea las conexiones si cambia. Si el cambio de clave era esperado, quita la conexión guardada, configúrala de nuevo y comprueba la nueva huella.
 
-En **Servidores → Abrir terminal**, escribe comandos y consulta su salida en la misma sesión. **Ctrl+C** interrumpe el comando en curso. La terminal está orientada a comandos por línea.
+En **Servidores**, selecciona una conexión y pulsa **Abrir terminal**. Escribe comandos y consulta su salida en la misma sesión. **Ctrl+C** interrumpe el comando en curso. La terminal está orientada a comandos por línea.
 
 ## Verificación
 
@@ -100,7 +100,7 @@ Desde el directorio que contiene el APK extraído del artefacto, ejecuta este bl
 (
   set -euo pipefail
   umask 077
-  version=1.2.0
+  version=1.2.1
   recovery_dir="$HOME/.local/state/nexo/android-signing"
   toolchain="${ANDROID_HOME:?Configura ANDROID_HOME}/build-tools/36.0.0"
   sign_dir="$(mktemp -d)"

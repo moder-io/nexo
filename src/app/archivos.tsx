@@ -4,7 +4,7 @@ import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Field } from '../components/field';
-import { Button, colors, Feedback, Icon, Screen, Section, ui } from '../components/panel';
+import { Button, colors, Feedback, Icon, PageHeader, Screen, Section, ui } from '../components/panel';
 import { useIntegrations } from '../lib/integrations';
 import { nativeNetwork, type SmbEntry } from '../lib/native-network';
 import { formatBytes, type Profile } from '../lib/network-api';
@@ -98,7 +98,7 @@ export default function Archivos() {
   const profile = profiles.samba;
   return (
     <Screen>
-      <Text accessibilityRole="header" style={ui.display}>Archivos</Text>
+      <PageHeader title="Archivos" icon="folder-outline" />
       {nativeNetwork && profile ? (
         <Explorer key={profile.host + '/' + profile.share} profile={profile} client={nativeNetwork} />
       ) : (

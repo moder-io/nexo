@@ -2,16 +2,28 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Field } from '../components/field';
-import { Button, Confirm, Feedback, Screen, Section, ui, type PendingAction } from '../components/panel';
+import { Button, Confirm, Feedback, Metric, PageHeader, Screen, Section, ui, type PendingAction } from '../components/panel';
 import { useIntegrations } from '../lib/integrations';
-import { changeBlocking, editDomain, formatBytes, readPiHole, readWireGuard, togglePeer, type Profile } from '../lib/network-api';
+import { changeBlocking, editDomain, formatBytes, readPiHole, readPiHoleActivity, readWireGuard, togglePeer, type Peer, type PiHoleActivity, type Profile } from '../lib/network-api';
 import { useServiceTask } from '../lib/service-task';
+
+const durations = [5, 15, 30, 60];
+const activities: { id: PiHoleActivity; title: string }[] = [
+  { id: 'domains', title: 'Dominios' },
+  { id: 'blocked', title: 'Bloqueados' },
+  { id: 'clients', title: 'Clientes' },
+];
+const number = (value: number) => value.toLocaleString('es-ES');
 
 function PiHolePanel({ profile }: { profile: Profile }) {
   const task = useServiceTask();
   const [data, setData] = useState<Awaited<ReturnType<typeof readPiHole>> | null>(null);
   const [domain, setDomain] = useState('');
   const [limit, setLimit] = useState(20);
+  const [minutes, setMinutes] = useState(5);
+  const [activity, setActivity] = useState<{ kind: PiHoleActivity; rows: Awaited<ReturnType<typeof readPiHoleActivity>> }>();
+  const total = data?.stats.queries?.total ?? 0;
+  const blocked = data?.stats.queries?.blocked ?? 0;
   const [pending, setPending] = useState<PendingAction | null>(null);
   const status = data?.blocking.blocking;
   const timer = data?.blocking.timer;
@@ -35,18 +47,43 @@ function PiHolePanel({ profile }: { profile: Profile }) {
             {status === 'enabled' ? 'Bloqueo activo' : status === 'disabled' ? 'Bloqueo pausado' : 'Bloqueo sin estado disponible'}
           </Text>
           {typeof timer === 'number' && timer > 0 ? <Text style={ui.muted}>{Math.ceil(timer)} s hasta reactivar el bloqueo en la última consulta</Text> : null}
-          <Text style={ui.muted}>
-            {(data.stats.queries?.total ?? 0).toLocaleString('es-ES') + ' consultas · ' + (data.stats.queries?.blocked ?? 0).toLocaleString('es-ES') + ' bloqueadas'}
-          </Text>
+          <View style={ui.metrics}>
+            <Metric value={number(total)} label="Consultas" />
+            <Metric value={number(blocked)} label="Bloqueadas" />
+            <Metric value={total ? number(Math.round(blocked / total * 100)) + ' %' : '0 %'} label="Tasa de bloqueo" />
+          </View>
           {status === 'enabled' ? (
-            <Button secondary disabled={task.busy} onPress={() => setPending({
-              title: 'Pausar bloqueo durante 5 minutos',
-              detail: 'Pi-hole suspenderá el filtrado DNS hasta que venza el temporizador.',
-              execute: () => void task.run(async () => setData(await changeBlocking(profile, false))),
-            })}>Pausar bloqueo 5 min</Button>
+            <>
+              <Text style={ui.rowTitle}>Duración de la pausa</Text>
+              <View style={ui.metrics}>
+                {durations.map(duration => (
+                  <Button key={duration} secondary={minutes !== duration} disabled={task.busy}
+                    onPress={() => setMinutes(duration)}>{duration + ' min'}</Button>
+                ))}
+              </View>
+              <Button secondary disabled={task.busy} onPress={() => setPending({
+                title: 'Pausar bloqueo durante ' + minutes + ' min',
+                detail: 'Pi-hole suspenderá el filtrado DNS hasta que venza el temporizador.',
+                execute: () => void task.run(async () => setData(await changeBlocking(profile, false, minutes * 60))),
+              })}>Pausar bloqueo</Button>
+            </>
           ) : status === 'disabled' ? (
             <Button disabled={task.busy} onPress={() => void task.run(async () => setData(await changeBlocking(profile, true)))}>Reactivar bloqueo</Button>
           ) : null}
+          <Section title="Actividad DNS" />
+          <View style={ui.metrics}>
+            {activities.map(({ id, title }) => (
+              <Button key={id} secondary={activity?.kind !== id} disabled={task.busy}
+                onPress={() => void task.run(async () => setActivity({ kind: id, rows: await readPiHoleActivity(profile, id) }))}>{title}</Button>
+            ))}
+          </View>
+          {activity?.rows.map(row => (
+            <View key={row.id} style={ui.row}>
+              <Text selectable style={[ui.rowTitle, ui.rowBody]}>{row.label}</Text>
+              <Text style={ui.muted}>{number(row.count)}</Text>
+            </View>
+          ))}
+          {activity && !activity.rows.length ? <Text style={ui.muted}>Sin resultados para esta consulta.</Text> : null}
           <Section title="Dominios exactos" detail={String(data.domains.length)} />
           <Field label="Dominio" value={domain} onChangeText={setDomain} placeholder="ejemplo.com" editable={!task.busy} />
           <Button secondary disabled={task.busy || !domain.trim()} onPress={() => edit('allow')}>Permitir dominio</Button>
@@ -74,35 +111,81 @@ function PiHolePanel({ profile }: { profile: Profile }) {
   );
 }
 
+const peerFilters = ['Todos', 'Recientes', 'Pausados'] as const;
+
 function WireGuardPanel({ profile }: { profile: Profile }) {
   const task = useServiceTask();
-  const [data, setData] = useState<Awaited<ReturnType<typeof readWireGuard>> | null>(null);
+  const [snapshot, setSnapshot] = useState<{ data: Awaited<ReturnType<typeof readWireGuard>>; time: number }>();
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [filter, setFilter] = useState<typeof peerFilters[number]>('Todos');
+  const [search, setSearch] = useState('');
+  const [limit, setLimit] = useState(20);
+  const peers = snapshot?.data.peers ?? [];
+  const recent = (peer: Peer) => !peer.paused && peer.lastHandshake > 0
+    && (snapshot?.time ?? 0) - peer.lastHandshake * 1000 < 180000;
+  const query = search.trim().toLowerCase();
+  const matches = peers.filter(peer =>
+    (filter === 'Todos' || (filter === 'Recientes' ? recent(peer) : peer.paused))
+    && [peer.publicKey, peer.endpoint, ...peer.allowedIps].some(value => value?.toLowerCase().includes(query)));
+  const received = peers.reduce((total, peer) => total + peer.receivedBytes, 0);
+  const sent = peers.reduce((total, peer) => total + peer.sentBytes, 0);
+
+  async function refresh(peer?: Peer) {
+    const data = await (peer ? togglePeer(profile, peer) : readWireGuard(profile));
+    setSnapshot({ data, time: Date.now() });
+  }
+
   return (
     <View style={ui.card}>
-      <Section title="WireGuard" detail={data?.interface} />
+      <Section title="WireGuard" detail={snapshot?.data.interface} />
       <Feedback text={task.error} error />
-      <Button secondary disabled={task.busy} onPress={() => void task.run(async () => setData(await readWireGuard(profile)))}>
+      <Button secondary disabled={task.busy} onPress={() => void task.run(() => refresh())}>
         {task.busy ? 'Consultando WireGuard…' : 'Consultar WireGuard'}
       </Button>
-      {data && !data.peers.length ? <Text style={ui.muted}>La interfaz no tiene clientes.</Text> : null}
-      {data?.peers.map(peer => (
+      {snapshot ? (
+        <>
+          <View style={ui.metrics}>
+            <Metric value={String(peers.length)} label="Clientes" />
+            <Metric value={String(peers.filter(recent).length)} label="Contacto < 3 min" />
+            <Metric value={String(peers.filter(peer => peer.paused).length)} label="Pausados" />
+            <Metric value={formatBytes(received)} label="Recibido" />
+            <Metric value={formatBytes(sent)} label="Enviado" />
+          </View>
+          {peers.length ? (
+            <>
+              <Field label="Buscar cliente" value={search} onChangeText={value => { setSearch(value); setLimit(20); }}
+                placeholder="Red, endpoint o clave pública" />
+              <View style={ui.metrics}>
+                {peerFilters.map(item => (
+                  <Button key={item} secondary={item !== filter} onPress={() => { setFilter(item); setLimit(20); }}>{item}</Button>
+                ))}
+              </View>
+            </>
+          ) : null}
+          {!matches.length ? <Text style={ui.muted}>{peers.length ? 'Ningún cliente coincide.' : 'La interfaz no tiene clientes.'}</Text> : null}
+        </>
+      ) : null}
+      {matches.slice(0, limit).map(peer => (
         <View key={peer.publicKey} style={ui.card}>
-          <Text selectable style={ui.rowTitle}>{peer.allowedIps.join(', ') || 'Cliente sin redes asignadas'}</Text>
+          <Section title={peer.allowedIps.join(', ') || 'Cliente sin redes asignadas'}
+            detail={peer.paused ? 'Pausado' : recent(peer) ? 'Contacto reciente' : undefined} />
           <Text selectable style={ui.muted}>{peer.publicKey}</Text>
+          {peer.endpoint ? <Text selectable style={ui.muted}>{'Endpoint · ' + peer.endpoint}</Text> : null}
+          {peer.keepaliveSeconds ? <Text style={ui.muted}>{'Keepalive · ' + peer.keepaliveSeconds + ' s'}</Text> : null}
           <Text style={ui.muted}>
-            {peer.lastHandshake > 0 ? 'Último contacto: ' + new Date(peer.lastHandshake * 1000).toLocaleString('es-ES') : 'Sin contacto registrado'}
+            {peer.lastHandshake > 0 ? 'Último contacto · ' + new Date(peer.lastHandshake * 1000).toLocaleString('es-ES') : 'Sin contacto registrado'}
           </Text>
           <Text style={ui.muted}>{'Recibido ' + formatBytes(peer.receivedBytes) + ' · Enviado ' + formatBytes(peer.sentBytes)}</Text>
           {peer.paused || peer.allowedIps.length ? (
             <Button secondary disabled={task.busy} onPress={() => setPending({
               title: peer.paused ? 'Reanudar tráfico' : 'Pausar tráfico',
               detail: peer.paused ? 'Se restaurarán las redes de este cliente.' : 'Si usas este túnel para acceder a la Raspberry, podrías perder el acceso desde el móvil.',
-              execute: () => void task.run(async () => setData(await togglePeer(profile, peer))),
+              execute: () => void task.run(() => refresh(peer)),
             })}>{peer.paused ? 'Reanudar tráfico' : 'Pausar tráfico'}</Button>
           ) : null}
         </View>
       ))}
+      {matches.length > limit ? <Button secondary onPress={() => setLimit(value => value + 20)}>Mostrar más</Button> : null}
       <Confirm pending={pending} onClose={() => setPending(null)} />
     </View>
   );
@@ -113,7 +196,7 @@ export default function Red() {
   const { profiles } = useIntegrations();
   return (
     <Screen>
-      <Text accessibilityRole="header" style={ui.display}>Red</Text>
+      <PageHeader title="Red" icon="lan" />
       {profiles.pihole ? <PiHolePanel key={profiles.pihole.host} profile={profiles.pihole} /> : (
         <View style={ui.card}>
           <Section title="Pi-hole" />

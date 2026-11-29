@@ -17,6 +17,7 @@ export default function Layout() {
       <StatusBar style="light" />
       <Tabs screenOptions={{
         headerShown: false,
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: colors.lime,
         tabBarInactiveTintColor: colors.dim,
         tabBarStyle: { backgroundColor: colors.bg, borderTopColor: colors.line, minHeight: 64, paddingTop: 5 },

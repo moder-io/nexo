@@ -1,11 +1,11 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useIntegrations } from '../lib/integrations';
 import { nativeNetwork } from '../lib/native-network';
 import type { Profile } from '../lib/network-api';
 import { useServiceTask } from '../lib/service-task';
-import { Button, colors, Feedback, Section, ui } from './panel';
+import { Button, colors, Feedback, Icon, Section, ui } from './panel';
 
 function Terminal({ profile, transport }: { profile: Profile; transport: NonNullable<typeof nativeNetwork> }) {
   const task = useServiceTask();
@@ -118,22 +118,44 @@ function Terminal({ profile, transport }: { profile: Profile; transport: NonNull
 
 export function SshPanel() {
   const router = useRouter();
-  const { profiles, ready } = useIntegrations();
-  const profile = profiles.ssh;
+  const { sshServers, ready } = useIntegrations();
+  const [selectedId, setSelectedId] = useState<string>();
+  const selected = sshServers.find(server => server.id === selectedId) ?? sshServers[0];
   const configure = () => router.push('/ajustes');
 
+  if (!nativeNetwork) return <Text style={ui.muted}>SSH está disponible en la compilación nativa de Android.</Text>;
+  if (!ready) return <Text style={ui.muted}>Cargando servidores…</Text>;
+
   return (
-    <View style={ui.card}>
-      <Section title="Terminal SSH" detail={profile ? 'Configurar' : undefined} onPress={profile ? configure : undefined} />
-      {!nativeNetwork ? <Text style={ui.muted}>Disponible en la compilación nativa de Android.</Text>
-        : !ready ? <Text style={ui.muted}>Cargando conexión…</Text>
-        : profile ? <Terminal profile={profile} transport={nativeNetwork} />
-        : <Button secondary onPress={configure}>Configurar SSH</Button>}
-    </View>
+    <>
+      <View style={ui.card}>
+        <Section title="Conexiones SSH" />
+        {sshServers.map(({ id, profile }) => (
+          <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: selected?.id === id }}
+            onPress={() => setSelectedId(id)} style={({ pressed }) => [styles.server, (pressed || selected?.id === id) && styles.selected]}>
+            <Icon name="server" size={20} color={selected?.id === id ? colors.lime : colors.dim} />
+            <View style={ui.rowBody}>
+              <Text style={ui.rowTitle}>{profile.name || profile.host}</Text>
+              <Text style={ui.muted}>{profile.user} · {profile.host}:{profile.port}</Text>
+            </View>
+            {selected?.id === id ? <Icon name="check" size={18} /> : null}
+          </Pressable>
+        ))}
+        <Button secondary onPress={configure}>{selected ? 'Gestionar servidores' : 'Configurar SSH'}</Button>
+      </View>
+      {selected ? (
+        <View style={ui.card}>
+          <Section title="Terminal SSH" />
+          <Terminal key={selected.id} profile={selected.profile} transport={nativeNetwork} />
+        </View>
+      ) : null}
+    </>
   );
 }
 
 const styles = StyleSheet.create({
+  server: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, minHeight: 56, borderRadius: 12, borderWidth: 1, borderColor: colors.line },
+  selected: { backgroundColor: colors.bg, borderColor: colors.lime },
   console: { height: 240, flexGrow: 0, backgroundColor: colors.bg, borderRadius: 12 },
   output: { color: colors.white, fontFamily: 'monospace', fontSize: 13, lineHeight: 19, padding: 12 },
   input: {
