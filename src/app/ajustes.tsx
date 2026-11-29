@@ -4,14 +4,14 @@ import { Field } from '../components/field';
 import { Button, Confirm, Feedback, Icon, Screen, Section, ui, type PendingAction } from '../components/panel';
 import { useIntegrations } from '../lib/integrations';
 import { nativeNetwork } from '../lib/native-network';
-import { serviceNames, type Profile, type Service } from '../lib/network-api';
+import { serviceNames, validateProfile, type Profile, type Service } from '../lib/network-api';
 import { useServiceTask } from '../lib/service-task';
 
 const descriptions: Record<Service, string> = {
   pihole: 'Pi-hole v6 por HTTPS. Usa la contraseña de aplicación si activaste 2FA.',
   wireguard: 'WireGuard manual por HTTPS. Instala el servicio de Nexo en tu Raspberry e introduce su token.',
   samba: 'SMB 2 o 3 con el nombre del recurso compartido, normalmente en el puerto 445.',
-  ssh: 'Para fijar la identidad del servidor, obtén la huella ECDSA desde una sesión de confianza.',
+  ssh: 'La primera conexión te pedirá que verifiques la huella del servidor.',
 };
 
 function Form({ service, profile }: { service: Service; profile?: Profile }) {
@@ -33,6 +33,29 @@ function Form({ service, profile }: { service: Service; profile?: Profile }) {
     }),
     editable: !task.busy,
   });
+
+  async function saveConnection() {
+    const candidate = validateProfile(service, input);
+    const sameEndpoint = profile?.host.toLowerCase() === candidate.host.toLowerCase()
+      && Number(profile?.port) === Number(candidate.port);
+    if (service !== 'ssh' || (sameEndpoint && profile?.fingerprint)) {
+      await save(service, { ...candidate, fingerprint: profile?.fingerprint });
+      setEditing(false);
+      return;
+    }
+    if (!nativeNetwork) return;
+    const { host, port, user } = candidate;
+    const fingerprint = await nativeNetwork.sshFingerprint({ host, port, user });
+    setPending({
+      title: 'Verificar la huella SSH',
+      detail: host + ':' + port + '\n\nECDSA · ' + fingerprint
+        + '\n\nCompara esta huella con la del servidor desde una consola de confianza. Confirma solo si coinciden.',
+      execute: () => void task.run(async () => {
+        await save(service, { ...candidate, fingerprint });
+        setEditing(false);
+      }),
+    });
+  }
 
   return (
     <View style={ui.card}>
@@ -60,9 +83,6 @@ function Form({ service, profile }: { service: Service; profile?: Profile }) {
             <Field label="Dominio (opcional)" {...fields('domain')} placeholder="WORKGROUP" />
           </> : null}
           {service === 'ssh' ? (
-            <Field label="Huella ECDSA SHA256" {...fields('fingerprint')} placeholder="SHA256:…" />
-          ) : null}
-          {service === 'ssh' ? (
             <Button secondary disabled={task.busy} onPress={() => {
               setPrivateKey(!privateKey);
               setInput(previous => ({ ...previous, secret: '' }));
@@ -70,10 +90,7 @@ function Form({ service, profile }: { service: Service; profile?: Profile }) {
           ) : null}
           <Field key={privateKey ? 'key' : 'secret'} label={service === 'wireguard' ? 'Token' : privateKey ? 'Clave privada OpenSSH' : 'Contraseña'}
             {...fields('secret')} secureTextEntry={!privateKey} multiline={privateKey} />
-          <Button disabled={task.busy} onPress={() => void task.run(async () => {
-            await save(service, input);
-            setEditing(false);
-          })}>{task.busy ? 'Probando conexión…' : 'Probar y guardar'}</Button>
+          <Button disabled={task.busy} onPress={() => void task.run(saveConnection)}>{task.busy ? 'Probando conexión…' : 'Probar y guardar'}</Button>
           <Button secondary disabled={task.busy} onPress={() => setEditing(false)}>Cancelar</Button>
         </>
       ) : null}

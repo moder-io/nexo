@@ -1,8 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { type ComponentProps, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useDirectServers } from '../lib/direct-servers';
 
 export const colors = {
   bg: '#111310', panel: '#1B1E19', line: '#30352A', white: '#F3F4EA',
@@ -16,14 +15,12 @@ export function Icon({ name, size = 22, color = colors.lime }: { name: IconName;
 }
 
 export function Screen({ children }: { children: ReactNode }) {
-  const direct = useDirectServers();
   return (
     <SafeAreaView style={ui.screen} edges={['top']}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={direct.working === 'refresh'} onRefresh={() => void direct.refreshAll()} tintColor={colors.lime} />}
         contentContainerStyle={ui.scroll}>
-        {!direct.ready ? <ActivityIndicator color={colors.lime} accessibilityLabel="Cargando panel" /> : children}
+        {children}
       </ScrollView>
     </SafeAreaView>
   );

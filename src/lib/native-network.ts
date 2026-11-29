@@ -1,12 +1,15 @@
 import { requireOptionalNativeModule } from 'expo';
 import type { Profile } from './network-api';
 
-export type SshTask = 'system' | 'disk' | 'memory' | 'update';
-export type SshResult = { exitCode: number; output: string; truncated: boolean };
 export type SmbEntry = { name: string; directory: boolean; size: number };
 
 type NetworkModule = {
-  ssh(profile: Profile, task: SshTask): Promise<SshResult>;
+  sshFingerprint(endpoint: Pick<Profile, 'host' | 'port' | 'user'>): Promise<string>;
+  sshVerify(profile: Profile): Promise<void>;
+  sshOpen(profile: Profile): Promise<string>;
+  sshRead(id: string): Promise<{ data: string; closed: boolean }>;
+  sshWrite(id: string, data: string): Promise<void>;
+  sshClose(id: string): Promise<void>;
   smbList(profile: Profile, path: string[]): Promise<SmbEntry[]>;
   smbMkdir(profile: Profile, path: string[]): Promise<void>;
   smbDownload(profile: Profile, path: string[]): Promise<string>;

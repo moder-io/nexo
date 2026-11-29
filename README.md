@@ -4,7 +4,7 @@ Panel móvil para servidores, red y archivos. La app guarda las conexiones y cre
 
 | Pantalla | Funciones |
 | --- | --- |
-| **Servidores** | Supervisión de servidores por HTTPS y, en Android, acceso SSH con comandos predefinidos. |
+| **Servidores** | Terminal SSH en Android con una sesión persistente. |
 | **Red** | Estadísticas, filtrado y dominios de Pi-hole v6. Clientes y tráfico de una interfaz WireGuard manual. |
 | **Archivos** | Explorar Samba, crear carpetas, subir archivos y descargar o compartirlos desde Android. |
 | **Ajustes** | Probar, guardar, editar y quitar las conexiones. |
@@ -66,17 +66,15 @@ En **Ajustes → Samba**, añade el nombre o IP del servidor, el nombre del recu
 
 ## SSH en Android
 
-En la Raspberry o el servidor, obtén la huella de la clave ECDSA desde una consola de confianza:
+En **Ajustes → SSH**, indica el servidor, el usuario y una contraseña o clave privada OpenSSH sin frase de paso. En la primera conexión, compara la huella ECDSA que muestra Nexo con la que obtengas desde una consola de confianza del servidor:
 
 ```bash
 ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256
 ```
 
-En **Ajustes → SSH**, pon el servidor, el usuario, esa huella y una contraseña o clave privada OpenSSH sin frase de paso. Para actualizar índices, el botón **Ejecutar apt-get update** envía `sudo -n /usr/bin/apt-get update` tras pedir confirmación. El usuario necesita permiso de sudo para ese comando en Debian, Ubuntu o Raspberry Pi OS. La app muestra la salida y el código de retorno. También puedes consultar el sistema, el tiempo activo, los discos y la memoria.
+Confirma si coinciden. Nexo guarda la huella y bloquea las conexiones si cambia. Si el cambio de clave era esperado, quita la conexión guardada, configúrala de nuevo y comprueba la nueva huella.
 
-## Servidores HTTPS
-
-En **Servidores → Añadir servidor**, guarda cualquier URL HTTPS de estado. Una respuesta 2xx indica disponibilidad. Puedes añadir un token Bearer y una ruta POST del mismo origen para una acción que ya exista en tu API.
+En **Servidores → Abrir terminal**, escribe comandos y consulta su salida en la misma sesión. **Ctrl+C** interrumpe el comando en curso. La terminal está orientada a comandos por línea.
 
 ## Verificación
 

@@ -42,7 +42,7 @@ export function validateProfile(service: Service, input: Profile): Profile {
   if (!user || user.length > 120 || secret.length > 1400) throw new Error('Revisa el usuario y la credencial.');
   if (service === 'ssh') {
     const fingerprint = input.fingerprint?.trim().replace(/=+$/, '') ?? '';
-    if (!/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint)) throw new Error('Introduce la huella ECDSA con el prefijo SHA256:.');
+    if (fingerprint && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint)) throw new Error('La huella SSH guardada no es válida.');
     if (!secret) throw new Error('Indica una contraseña o una clave privada.');
     return { host, port, user, secret: secret.startsWith('-----BEGIN ') ? secret.trim() : secret, fingerprint };
   }

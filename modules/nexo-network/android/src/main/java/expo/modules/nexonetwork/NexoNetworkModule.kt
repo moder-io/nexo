@@ -12,26 +12,20 @@ import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.share.DiskShare
-import com.jcraft.jsch.ChannelExec
+import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.UserInfo
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import java.io.ByteArrayOutputStream
+import com.jcraft.jsch.Session
+import java.io.OutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 private val hostPattern = Regex("""[A-Za-z0-9.-]+|[0-9A-Fa-f:]+""")
-private val sshTasks = mapOf(
-  "system" to "uname -a; uptime",
-  "disk" to "df -h",
-  "memory" to "free -h",
-  "update" to "LC_ALL=C sudo -n /usr/bin/apt-get update"
-)
-
 private fun Map<String, String>.value(key: String) = this[key].orEmpty()
 private fun Map<String, String>.endpoint(): Pair<String, Int> {
   val host = value("host")
@@ -73,15 +67,15 @@ private fun <T> withShare(config: Map<String, String>, action: (DiskShare) -> T)
   }
 }
 
-private class FingerprintPin(private val expected: String) : HostKeyRepository {
+private class FingerprintPin(private val expected: String?) : HostKeyRepository {
+  var fingerprint: String? = null
+    private set
+
   override fun check(host: String, key: ByteArray): Int {
     val hash = MessageDigest.getInstance("SHA-256").digest(key)
-    val fingerprint = "SHA256:" + Base64.encodeToString(hash, Base64.NO_WRAP or Base64.NO_PADDING)
-    return if (MessageDigest.isEqual(fingerprint.toByteArray(), expected.toByteArray())) {
-      HostKeyRepository.OK
-    } else {
-      HostKeyRepository.CHANGED
-    }
+    val actual = "SHA256:" + Base64.encodeToString(hash, Base64.NO_WRAP or Base64.NO_PADDING)
+    fingerprint = actual
+    return if (expected == actual) HostKeyRepository.OK else HostKeyRepository.CHANGED
   }
 
   override fun add(hostkey: HostKey?, ui: UserInfo?) = Unit
@@ -92,71 +86,149 @@ private class FingerprintPin(private val expected: String) : HostKeyRepository {
   override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
 }
 
-private fun ssh(config: Map<String, String>, task: String): Map<String, Any> {
+private fun sshSession(jsch: JSch, config: Map<String, String>, pin: FingerprintPin): Session {
   val (host, port) = config.endpoint()
-  val command = sshTasks[task] ?: throw IllegalArgumentException("Acción SSH no válida.")
-  val pin = config.value("fingerprint")
-  require(Regex("SHA256:[A-Za-z0-9+/]{43}").matches(pin)) { "Introduce la huella ECDSA del servidor." }
-  val jsch = JSch()
-  jsch.setHostKeyRepository(FingerprintPin(pin))
-  val secret = config.value("secret")
-  val useKey = secret.startsWith("-----BEGIN ")
-  if (useKey) {
-    jsch.addIdentity("Nexo", (secret.trimEnd() + "\n").toByteArray(), null, null)
+  jsch.setHostKeyRepository(pin)
+  return jsch.getSession(config.value("user"), host, port).apply {
+    setConfig("StrictHostKeyChecking", "yes")
+    setConfig("server_host_key", "ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521")
+    setServerAliveInterval(15000)
   }
-  val session = jsch.getSession(config.value("user"), host, port)
+}
+
+private fun discoverFingerprint(config: Map<String, String>): String {
+  val pin = FingerprintPin(null)
+  val session = sshSession(JSch(), config, pin)
   try {
-    if (!useKey) session.setPassword(secret)
-    session.setConfig("PreferredAuthentications", if (useKey) "publickey" else "password")
-    session.setConfig("StrictHostKeyChecking", "yes")
-    session.setConfig("server_host_key", "ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521")
-    session.setServerAliveInterval(15000)
-    session.connect(12000)
-    val channel = session.openChannel("exec") as ChannelExec
-    try {
-      channel.setCommand("$command 2>&1")
-      channel.setInputStream(null)
-      val capture = ByteArrayOutputStream()
-      val buffer = ByteArray(8192)
-      val input = channel.inputStream
-      channel.connect(12000)
-      val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(if (task == "update") 240 else 25)
-      var truncated = false
-      while (true) {
-        if (System.nanoTime() >= deadline) {
-          throw IllegalStateException("SSH agotó el tiempo de espera. Comprueba el estado antes de repetir la acción.")
-        }
-        if (input.available() > 0) {
-          val count = input.read(buffer, 0, minOf(buffer.size, input.available()))
-          if (count < 0) break
-          val remaining = 65536 - capture.size()
-          if (count > remaining) truncated = true
-          if (remaining > 0) capture.write(buffer, 0, minOf(count, remaining))
-        } else if (channel.isClosed) {
-          break
-        } else {
-          Thread.sleep(50)
-        }
-      }
-      return mapOf("exitCode" to channel.exitStatus, "output" to capture.toString("UTF-8"), "truncated" to truncated)
-    } finally {
-      channel.disconnect()
-    }
+    // Strict checking stops this connection at key exchange, before user authentication.
+    runCatching { session.connect(12000) }
+    return checkNotNull(pin.fingerprint) { "No se pudo obtener la huella ECDSA del servidor." }
   } finally {
     session.disconnect()
+  }
+}
+
+private fun connectSsh(config: Map<String, String>): Session {
+  val expected = config.value("fingerprint")
+  require(Regex("SHA256:[A-Za-z0-9+/]{43}").matches(expected)) { "Confirma antes la huella del servidor." }
+  val jsch = JSch()
+  val pin = FingerprintPin(expected)
+  val session = sshSession(jsch, config, pin)
+  val secret = config.value("secret")
+  val useKey = secret.startsWith("-----BEGIN ")
+  try {
+    if (useKey) jsch.addIdentity("Nexo", (secret.trimEnd() + "\n").toByteArray(), null, null)
+    else session.setPassword(secret)
+    session.setConfig("PreferredAuthentications", if (useKey) "publickey" else "password")
+    session.connect(12000)
+    return session
+  } catch (error: Exception) {
+    session.disconnect()
+    if (pin.fingerprint != null && pin.fingerprint != expected) {
+      throw IllegalStateException("La huella SSH del servidor ha cambiado. Verifica el servidor antes de volver a configurarlo.")
+    }
+    throw IllegalStateException("No se pudo conectar por SSH. Revisa la red, el usuario y la credencial.")
+  } finally {
     jsch.removeAllIdentity()
   }
 }
 
+private class SshShell(private val session: Session, private val channel: ChannelShell) {
+  private val buffer = StringBuilder()
+  private val input = channel.inputStream
+  private val output: OutputStream = channel.outputStream
+  @Volatile private var finished = false
+
+  fun open() {
+    channel.setPtyType("dumb")
+    channel.connect(12000)
+    Thread({
+      try {
+        input.reader(Charsets.UTF_8).use { reader ->
+          val chunk = CharArray(4096)
+          while (true) {
+            val count = reader.read(chunk)
+            if (count < 0) break
+            synchronized(buffer) {
+              buffer.append(chunk, 0, count)
+              if (buffer.length > 65536) buffer.delete(0, buffer.length - 65536)
+            }
+          }
+        }
+      } catch (_: java.io.IOException) {
+        // Closing the channel interrupts the reader.
+      } finally {
+        close()
+        finished = true
+      }
+    }, "Nexo SSH reader").start()
+  }
+
+  fun read(): Map<String, Any> {
+    val closed = finished
+    val data = synchronized(buffer) { buffer.toString().also { buffer.setLength(0) } }
+    return mapOf("data" to data, "closed" to closed)
+  }
+
+  fun write(data: String) {
+    check(!finished && channel.isConnected) { "La sesión SSH está cerrada." }
+    output.write(data.toByteArray(Charsets.UTF_8))
+    output.flush()
+  }
+
+  fun close() {
+    channel.disconnect()
+    session.disconnect()
+  }
+}
+
 class NexoNetworkModule : Module() {
+  private val shells = java.util.concurrent.ConcurrentHashMap<String, SshShell>()
   private fun cacheDir(): File = appContext.reactContext?.cacheDir
     ?: throw IllegalStateException("El almacenamiento de la app no está disponible.")
 
   override fun definition() = ModuleDefinition {
     Name("NexoNetwork")
 
-    AsyncFunction("ssh") { profile: Map<String, String>, task: String ->
-      ssh(profile, task)
+    OnDestroy {
+      shells.values.forEach { it.close() }
+      shells.clear()
+    }
+
+    AsyncFunction("sshFingerprint") { profile: Map<String, String> ->
+      discoverFingerprint(profile)
+    }
+
+    AsyncFunction("sshVerify") { profile: Map<String, String> ->
+      connectSsh(profile).disconnect()
+    }
+
+    AsyncFunction("sshOpen") { profile: Map<String, String> ->
+      val session = connectSsh(profile)
+      try {
+        val shell = SshShell(session, session.openChannel("shell") as ChannelShell)
+        shell.open()
+        java.util.UUID.randomUUID().toString().also { shells[it] = shell }
+      } catch (error: Exception) {
+        session.disconnect()
+        throw IllegalStateException("El servidor no pudo abrir una terminal SSH.")
+      }
+    }
+
+    AsyncFunction("sshRead") { id: String ->
+      val shell = shells[id]
+      val result = shell?.read() ?: mapOf("data" to "", "closed" to true)
+      if (result["closed"] == true) shells.remove(id)
+      result
+    }
+
+    AsyncFunction("sshWrite") { id: String, data: String ->
+      val shell = checkNotNull(shells[id]) { "La sesión SSH está cerrada." }
+      shell.write(data)
+    }
+
+    AsyncFunction("sshClose") { id: String ->
+      shells.remove(id)?.close()
     }
 
     AsyncFunction("smbList") { profile: Map<String, String>, path: List<String> ->

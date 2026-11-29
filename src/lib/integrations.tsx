@@ -47,12 +47,8 @@ function useIntegrationState() {
           break;
         case 'ssh':
           if (!nativeNetwork) throw new Error('SSH requiere la compilación nativa de Nexo para Android.');
-          try {
-            const result = await nativeNetwork.ssh(profile, 'system');
-            if (result.exitCode !== 0) throw new Error();
-          } catch {
-            throw new Error('No se pudo verificar SSH. Revisa el acceso y la huella ECDSA del servidor.');
-          }
+          if (!profile.fingerprint) throw new Error('Confirma antes la huella del servidor SSH.');
+          await nativeNetwork.sshVerify(profile);
           break;
       }
       await SecureStore.setItemAsync(storageKey(service), JSON.stringify(profile));
