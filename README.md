@@ -83,3 +83,44 @@ npm run lint
 npm run typecheck
 npx expo export --platform web
 ```
+
+## Publicar una versión de Android
+
+1. Actualiza las versiones de `app.json`, `package.json` y `package-lock.json`. Incrementa también `expo.android.versionCode` para que Android pueda instalar la actualización. Sube el commit a `main` y comprueba que pasa el flujo [Android build](https://github.com/moder-io/nexo/actions/workflows/android-release.yml).
+2. Con los secretos de repositorio `ANDROID_SIGNING_KEY_BASE64` (el PKCS#12 original en Base64) y `ANDROID_SIGNING_PASSWORD` configurados, ejecuta **Run workflow** sobre `main`. El flujo firma el APK con el alias `nexo` y publica `v<versión>` con el APK y su suma SHA-256.
+3. Si la firma se hace localmente, descarga el artefacto `nexo-android-signing-input` de la ejecución correcta de `main`. Puedes reutilizar ese APK sin recompilar.
+
+### Recuperar la firma en el equipo de publicación
+
+La copia cifrada de la clave original se guarda en `~/.local/state/nexo/android-signing/`. El paquete `v1.0.0-recovery.cms` contiene el PKCS#12 y su contraseña. Para abrirlo hacen falta también `recovery-cert.pem` y `recovery-key.pem` del mismo directorio. Mantén la clave de recuperación fuera de Git, con acceso restringido y una copia segura separada del paquete cifrado.
+
+Desde el directorio que contiene el APK extraído del artefacto, ejecuta este bloque en Bash. Ajusta `version` si estás publicando otra versión. Requiere OpenSSL y Android SDK Build Tools 36.0.0.
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  version=1.2.0
+  recovery_dir="$HOME/.local/state/nexo/android-signing"
+  toolchain="${ANDROID_HOME:?Configura ANDROID_HOME}/build-tools/36.0.0"
+  sign_dir="$(mktemp -d)"
+  trap 'unlink "$sign_dir/nexo.p12" 2>/dev/null || true; unlink "$sign_dir/password" 2>/dev/null || true; rmdir "$sign_dir"' EXIT
+
+  openssl cms -decrypt -binary -inform DER \
+    -in "$recovery_dir/v1.0.0-recovery.cms" \
+    -recip "$recovery_dir/recovery-cert.pem" \
+    -inkey "$recovery_dir/recovery-key.pem" |
+    tar -xzf - -C "$sign_dir" nexo.p12 password
+
+  apk="Nexo-v$version-Android.apk"
+  "$toolchain/apksigner" sign --ks "$sign_dir/nexo.p12" --ks-type PKCS12 \
+    --ks-key-alias nexo --ks-pass "file:$sign_dir/password" --out "$apk" app-release.apk
+  fingerprint="$("$toolchain/apksigner" verify --print-certs "$apk" |
+    sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+  test "$fingerprint" = 'f2533ae24a293a1d476a0bf688d49590c4f65ff9704e3385e7b4c7ef93ece811'
+  "$toolchain/aapt" dump badging "$apk" | sed -n '1p'
+  sha256sum "$apk" > SHA256SUMS.txt
+)
+```
+
+Comprueba que el paquete es `io.moder.nexo` y que la versión y el código coinciden con `app.json` del commit compilado. Publica el APK firmado y `SHA256SUMS.txt` en GitHub Releases con la etiqueta `v<versión>` apuntando al SHA de esa compilación. Si solo tienes acceso mediante el conector de GitHub, el [flujo de publicación local de la 1.1.1](https://github.com/moder-io/nexo/blob/92a2574e83659441e4c8363f9d1f3a30aa876769/.github/workflows/android-publish.yml) muestra cómo reconstruir y verificar el APK en Actions a partir del artefacto y de un archivo de diferencias. Ese archivo contiene bytes del APK firmado, sin incluir material de firma.
