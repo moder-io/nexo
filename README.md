@@ -1,6 +1,6 @@
 # Nexo
 
-Panel móvil para servidores, red y archivos. La app guarda las conexiones y credenciales en el almacenamiento seguro del dispositivo.
+Nexo es un panel móvil para gestionar servidores SSH, consultar Pi-hole y WireGuard y acceder a recursos Samba. Las conexiones y credenciales se guardan en el almacenamiento seguro del dispositivo.
 
 | Pantalla | Funciones |
 | --- | --- |
@@ -9,22 +9,30 @@ Panel móvil para servidores, red y archivos. La app guarda las conexiones y cre
 | **Archivos** | Explorar Samba, crear carpetas, subir archivos y descargar o compartirlos desde Android. |
 | **Ajustes** | Probar, guardar, editar y quitar las conexiones. |
 
-## Ejecutar
+## Instalar en Android
+
+Descarga el APK de la [última versión](https://github.com/moder-io/nexo/releases/latest). Cada publicación incluye un archivo `SHA256SUMS.txt` para verificar la descarga. Si ya tienes Nexo instalado, puedes abrir el APK para actualizarlo.
+
+## Desarrollo local
+
+Necesitas Node.js 22 y npm. Para compilar en Android, instala el SDK de Android y prepara un emulador o un dispositivo con depuración USB.
 
 ```bash
 npm ci
 npm run android
 ```
 
-El comando requiere el SDK de Android y un emulador o un móvil con depuración USB. Samba y SSH usan un módulo nativo incluido en la compilación de Android. También se puede abrir una vista web sin conexiones en `npm run web`.
+SSH y Samba requieren el módulo nativo de la compilación Android. Con `npm run web` puedes abrir una vista de la interfaz en el navegador. Pi-hole y WireGuard se configuran desde la app móvil.
 
-## Pi-hole v6
+## Configurar las integraciones
+
+### Pi-hole v6
 
 En **Ajustes → Pi-hole**, introduce el origen HTTPS de Pi-hole y la contraseña de aplicación o cuenta. Usa una contraseña de aplicación si activaste 2FA. La conexión necesita un certificado HTTPS de confianza para Android. En **Red**, puedes consultar el bloqueo y las estadísticas DNS, pausar el filtro durante 5, 15, 30 o 60 minutos, reactivarlo y gestionar reglas de dominios exactos. En **Actividad DNS** puedes consultar los diez primeros dominios permitidos, dominios bloqueados y clientes. Si la contraseña de aplicación no tiene permisos para un cambio, revisa los permisos en tu instalación de Pi-hole.
 
 [Documentación de la API de Pi-hole](https://docs.pi-hole.net/api/)
 
-## WireGuard manual en Raspberry Pi
+### WireGuard manual en Raspberry Pi
 
 Nexo consulta un servicio pequeño que se ejecuta junto a WireGuard. Configura la interfaz y el token en la Raspberry y, en **Ajustes → WireGuard**, guarda la dirección HTTPS y ese token.
 
@@ -60,11 +68,11 @@ En **Red**, puedes ver los totales de tráfico, buscar clientes y filtrar los pa
 
 [Manual de WireGuard](https://github.com/WireGuard/wireguard-tools/blob/master/src/man/wg.8)
 
-## Samba en Android
+### Samba en Android
 
 En **Ajustes → Samba**, añade el nombre o IP del servidor, el nombre del recurso compartido (por ejemplo, `documentos`), el usuario y su contraseña. El puerto predeterminado es 445. Nexo negocia SMB 2/3 con firma requerida. Usa la red local o tu túnel VPN. En **Archivos**, abre el recurso para navegar, crear carpetas, subir archivos sin sobrescribir otros y descargar o compartirlos. Las subidas leen el documento directamente desde el selector de Android. Las copias para compartir caducan tras 24 horas y Nexo las limpia al inicializar el módulo o al descargar otro archivo.
 
-## SSH en Android
+### SSH en Android
 
 En **Ajustes → Añadir servidor SSH**, indica el servidor, el usuario y una contraseña o clave privada OpenSSH sin frase de paso. Puedes guardar varias conexiones y ponerles nombres para identificarlas. En la primera conexión, compara la huella ECDSA que muestra Nexo con la que obtengas desde una consola de confianza del servidor:
 
@@ -85,43 +93,8 @@ npm test # Node.js 22 y Python 3
 npx expo export --platform web
 ```
 
-## Publicar una versión de Android
+## Contribuir
 
-1. Actualiza las versiones de `app.json`, `package.json` y `package-lock.json`. Incrementa también `expo.android.versionCode` para que Android pueda instalar la actualización. Sube el commit a `main` y comprueba que pasa el flujo [Android build](https://github.com/moder-io/nexo/actions/workflows/android-release.yml).
-2. Con los secretos de repositorio `ANDROID_SIGNING_KEY_BASE64` (el PKCS#12 original en Base64) y `ANDROID_SIGNING_PASSWORD` configurados, ejecuta **Run workflow** sobre `main`. El flujo firma el APK con el alias `nexo` y publica `v<versión>` con el APK y su suma SHA-256.
-3. Si la firma se hace localmente, descarga el artefacto `nexo-android-signing-input` de la ejecución correcta de `main`. Puedes reutilizar ese APK sin recompilar.
+Abre una [incidencia](https://github.com/moder-io/nexo/issues) para informar de un error o proponer una mejora. Para errores, indica la versión de Nexo, la plataforma y los pasos para reproducirlos. Anonimiza las direcciones privadas y elimina credenciales, tokens y claves de los registros o capturas.
 
-### Recuperar la firma en el equipo de publicación
-
-La copia cifrada de la clave original se guarda en `~/.local/state/nexo/android-signing/`. El paquete `v1.0.0-recovery.cms` contiene el PKCS#12 y su contraseña. Para abrirlo hacen falta también `recovery-cert.pem` y `recovery-key.pem` del mismo directorio. Mantén la clave de recuperación fuera de Git, con acceso restringido y una copia segura separada del paquete cifrado.
-
-Desde el directorio que contiene el APK extraído del artefacto, ejecuta este bloque en Bash. Ajusta `version` si estás publicando otra versión. Requiere OpenSSL y Android SDK Build Tools 36.0.0.
-
-```bash
-(
-  set -euo pipefail
-  umask 077
-  version=1.2.1
-  recovery_dir="$HOME/.local/state/nexo/android-signing"
-  toolchain="${ANDROID_HOME:?Configura ANDROID_HOME}/build-tools/36.0.0"
-  sign_dir="$(mktemp -d)"
-  trap 'unlink "$sign_dir/nexo.p12" 2>/dev/null || true; unlink "$sign_dir/password" 2>/dev/null || true; rmdir "$sign_dir"' EXIT
-
-  openssl cms -decrypt -binary -inform DER \
-    -in "$recovery_dir/v1.0.0-recovery.cms" \
-    -recip "$recovery_dir/recovery-cert.pem" \
-    -inkey "$recovery_dir/recovery-key.pem" |
-    tar -xzf - -C "$sign_dir" nexo.p12 password
-
-  apk="Nexo-v$version-Android.apk"
-  "$toolchain/apksigner" sign --ks "$sign_dir/nexo.p12" --ks-type PKCS12 \
-    --ks-key-alias nexo --ks-pass "file:$sign_dir/password" --out "$apk" app-release.apk
-  fingerprint="$("$toolchain/apksigner" verify --print-certs "$apk" |
-    sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
-  test "$fingerprint" = 'f2533ae24a293a1d476a0bf688d49590c4f65ff9704e3385e7b4c7ef93ece811'
-  "$toolchain/aapt" dump badging "$apk" | sed -n '1p'
-  sha256sum "$apk" > SHA256SUMS.txt
-)
-```
-
-Comprueba que el paquete es `io.moder.nexo` y que la versión y el código coinciden con `app.json` del commit compilado. Publica el APK firmado y `SHA256SUMS.txt` en GitHub Releases con la etiqueta `v<versión>` apuntando al SHA de esa compilación. Si solo tienes acceso mediante el conector de GitHub, el [flujo de publicación local de la 1.1.1](https://github.com/moder-io/nexo/blob/92a2574e83659441e4c8363f9d1f3a30aa876769/.github/workflows/android-publish.yml) muestra cómo reconstruir y verificar el APK en Actions a partir del artefacto y de un archivo de diferencias. Ese archivo contiene bytes del APK firmado, sin incluir material de firma.
+Para enviar cambios, abre una pull request con una descripción y los resultados de las comprobaciones anteriores. GitHub Actions ejecuta las pruebas y compila el APK en el flujo [Android build](https://github.com/moder-io/nexo/actions/workflows/android-release.yml).
