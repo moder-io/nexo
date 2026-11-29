@@ -5,6 +5,7 @@ import { Field } from '../components/field';
 import { Button, Confirm, Feedback, Metric, PageHeader, Screen, Section, ui, type PendingAction } from '../components/panel';
 import { useIntegrations } from '../lib/integrations';
 import { changeBlocking, editDomain, formatBytes, readPiHole, readPiHoleActivity, readWireGuard, togglePeer, type Peer, type PiHoleActivity, type Profile } from '../lib/network-api';
+import { refreshAfterChange } from '../lib/refresh-after-change';
 import { useServiceTask } from '../lib/service-task';
 
 const durations = [5, 15, 30, 60];
@@ -27,11 +28,15 @@ function PiHolePanel({ profile }: { profile: Profile }) {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const status = data?.blocking.blocking;
   const timer = data?.blocking.timer;
-  const edit = (type: 'allow' | 'deny', name = domain, remove = false) => {
-    void task.run(async () => {
-      setData(await editDomain(profile, type, name, remove));
-      if (!remove) setDomain('');
+  const apply = (change: () => Promise<unknown>, onApplied?: () => void) =>
+    refreshAfterChange(change, () => readPiHole(profile), setData, () => {
+      setData(null);
+      onApplied?.();
     });
+  const edit = (type: 'allow' | 'deny', name = domain, remove = false) => {
+    void task.run(() => apply(() => editDomain(profile, type, name, remove), () => {
+      if (!remove) setDomain('');
+    }));
   };
 
   return (
@@ -64,11 +69,11 @@ function PiHolePanel({ profile }: { profile: Profile }) {
               <Button secondary disabled={task.busy} onPress={() => setPending({
                 title: 'Pausar bloqueo durante ' + minutes + ' min',
                 detail: 'Pi-hole suspenderá el filtrado DNS hasta que venza el temporizador.',
-                execute: () => void task.run(async () => setData(await changeBlocking(profile, false, minutes * 60))),
+                execute: () => void task.run(() => apply(() => changeBlocking(profile, false, minutes * 60))),
               })}>Pausar bloqueo</Button>
             </>
           ) : status === 'disabled' ? (
-            <Button disabled={task.busy} onPress={() => void task.run(async () => setData(await changeBlocking(profile, true)))}>Reactivar bloqueo</Button>
+            <Button disabled={task.busy} onPress={() => void task.run(() => apply(() => changeBlocking(profile, true)))}>Reactivar bloqueo</Button>
           ) : null}
           <Section title="Actividad DNS" />
           <View style={ui.metrics}>
@@ -130,9 +135,11 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
   const received = peers.reduce((total, peer) => total + peer.receivedBytes, 0);
   const sent = peers.reduce((total, peer) => total + peer.sentBytes, 0);
 
-  async function refresh(peer?: Peer) {
-    const data = await (peer ? togglePeer(profile, peer) : readWireGuard(profile));
-    setSnapshot({ data, time: Date.now() });
+  const read = () => readWireGuard(profile);
+  const show = (data: Awaited<ReturnType<typeof read>>) => setSnapshot({ data, time: Date.now() });
+
+  async function refresh() {
+    show(await read());
   }
 
   return (
@@ -180,7 +187,7 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
             <Button secondary disabled={task.busy} onPress={() => setPending({
               title: peer.paused ? 'Reanudar tráfico' : 'Pausar tráfico',
               detail: peer.paused ? 'Se restaurarán las redes de este cliente.' : 'Si usas este túnel para acceder a la Raspberry, podrías perder el acceso desde el móvil.',
-              execute: () => void task.run(() => refresh(peer)),
+              execute: () => void task.run(() => refreshAfterChange(() => togglePeer(profile, peer), read, show, () => setSnapshot(undefined))),
             })}>{peer.paused ? 'Reanudar tráfico' : 'Pausar tráfico'}</Button>
           ) : null}
         </View>

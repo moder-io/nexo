@@ -3,34 +3,12 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Platform } from 'react-native';
 import { readPiHole, readWireGuard, serviceNames, validateProfile, type Profile, type Service } from './network-api';
 import { nativeNetwork } from './native-network';
+import { loadSsh, readSshIndex, sshIndex, sshKey } from './ssh-storage';
 
 const storageKey = (service: Service) => 'nexo.integration.v1.' + service;
 type StandardService = Exclude<Service, 'ssh'>;
 type SavedSsh = { id: string; profile: Profile };
 const services = (Object.keys(serviceNames) as Service[]).filter((service): service is StandardService => service !== 'ssh');
-const sshIndex = 'nexo.ssh.v2.index';
-const sshKey = (id: string) => id === 'legacy' ? storageKey('ssh') : 'nexo.ssh.v2.' + id;
-
-async function readSshIndex() {
-  const index = await SecureStore.getItemAsync(sshIndex);
-  const ids: unknown = index ? JSON.parse(index) : ['legacy'];
-  if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !/^(legacy|[1-9][0-9]*)$/.test(id))) {
-    throw new Error('Índice SSH no válido.');
-  }
-  return [...new Set<string>(ids)];
-}
-
-async function loadSsh() {
-  const ids = await readSshIndex();
-  const records = await Promise.allSettled(ids.map(async id => {
-    const stored = await SecureStore.getItemAsync(sshKey(id));
-    return stored ? { id, profile: validateProfile('ssh', JSON.parse(stored)) } : undefined;
-  }));
-  return {
-    entries: records.flatMap(record => record.status === 'fulfilled' && record.value ? [record.value] : []),
-    failed: records.some(record => record.status === 'rejected'),
-  };
-}
 const canConfigure = Platform.OS !== 'web';
 
 function useIntegrationState() {
@@ -51,7 +29,7 @@ function useIntegrationState() {
         const stored = await SecureStore.getItemAsync(storageKey(service));
         return [service, stored ? validateProfile(service, JSON.parse(stored)) : undefined] as const;
       })),
-      loadSsh().catch(() => ({ entries: [], failed: true })),
+      loadSsh(SecureStore.getItemAsync, stored => validateProfile('ssh', JSON.parse(stored))).catch(() => ({ entries: [], failed: true })),
     ]).then(([results, ssh]) => {
       if (!active) return;
       setProfiles(Object.fromEntries(results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])));
@@ -91,7 +69,7 @@ function useIntegrationState() {
             await SecureStore.setItemAsync(sshKey(sshId), JSON.stringify(profile));
             setSshServers(previous => previous.map(server => server.id === sshId ? { id: sshId, profile } : server));
           } else {
-            const ids = await readSshIndex();
+            const ids = await readSshIndex(SecureStore.getItemAsync);
             const id = String(ids.reduce((latest, value) => Math.max(latest, Number(value) || 0), Date.now()) + 1);
             await SecureStore.setItemAsync(sshKey(id), JSON.stringify(profile));
             try {
@@ -119,7 +97,7 @@ function useIntegrationState() {
         if (!sshId) return;
         await SecureStore.deleteItemAsync(sshKey(sshId));
         setSshServers(previous => previous.filter(server => server.id !== sshId));
-        await readSshIndex().then(ids =>
+        await readSshIndex(SecureStore.getItemAsync).then(ids =>
           SecureStore.setItemAsync(sshIndex, JSON.stringify(ids.filter(id => id !== sshId)))).catch(() => {});
         return;
       }

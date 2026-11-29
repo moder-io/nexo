@@ -190,6 +190,10 @@ class NexoNetworkModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("NexoNetwork")
 
+    OnCreate {
+      appContext.reactContext?.cacheDir?.let(::pruneSmbDownloads)
+    }
+
     OnDestroy {
       shells.values.forEach { it.close() }
       shells.clear()
@@ -251,10 +255,9 @@ class NexoNetworkModule : Module() {
     AsyncFunction("smbDownload") { profile: Map<String, String>, path: List<String> ->
       val remotePath = checkedPath(path)
       require(path.isNotEmpty()) { "Selecciona un archivo." }
-      val directory = File.createTempFile("nexo-smb-", ".tmp", cacheDir())
-      check(directory.delete() && directory.mkdir()) { "No se pudo preparar la descarga." }
-      val target = File(directory, path.last())
-      try {
+      val cache = cacheDir()
+      pruneSmbDownloads(cache)
+      val target = cacheSmbDownload(cache, path.last()) { target ->
         withShare(profile) { share ->
           share.openFile(remotePath, setOf(AccessMask.GENERIC_READ), null, SMB2ShareAccess.ALL,
             SMB2CreateDisposition.FILE_OPEN, setOf(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE)).use { file ->
@@ -272,22 +275,17 @@ class NexoNetworkModule : Module() {
             }
           }
         }
-        Uri.fromFile(target).toString()
-      } catch (error: Exception) {
-        directory.deleteRecursively()
-        throw error
       }
+      Uri.fromFile(target).toString()
     }
 
     AsyncFunction("smbUpload") { profile: Map<String, String>, path: List<String>, uri: String ->
       require(path.isNotEmpty()) { "Selecciona un archivo." }
       val remotePath = checkedPath(path)
       val sourceUri = Uri.parse(uri)
-      require(sourceUri.scheme == "file") { "Selecciona el archivo desde el selector de Android." }
-      val source = File(requireNotNull(sourceUri.path)).canonicalFile
-      require(source.path.startsWith(cacheDir().canonicalPath + File.separator) && source.isFile) {
-        "El archivo seleccionado no está disponible."
-      }
+      require(sourceUri.scheme == "content") { "Selecciona el archivo desde el selector de Android." }
+      val resolver = appContext.reactContext?.contentResolver
+        ?: throw IllegalStateException("El almacenamiento de la app no está disponible.")
       withShare(profile) { share ->
         // A failed copy leaves no partial file under the requested name.
         val temporary = checkedPath(path.dropLast(1) + ".nexo-${java.util.UUID.randomUUID()}.upload")
@@ -296,7 +294,8 @@ class NexoNetworkModule : Module() {
           share.openFile(temporary, setOf(AccessMask.GENERIC_WRITE, AccessMask.DELETE), null, SMB2ShareAccess.ALL,
             SMB2CreateDisposition.FILE_CREATE, setOf(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE)).use { file ->
             created = true
-            source.inputStream().use { input -> file.outputStream.use { output -> input.copyTo(output) } }
+            val input = checkNotNull(resolver.openInputStream(sourceUri)) { "El archivo seleccionado no está disponible." }
+            input.use { source -> file.outputStream.use { output -> source.copyTo(output) } }
             file.rename(remotePath, false)
           }
           created = false

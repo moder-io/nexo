@@ -5,12 +5,15 @@ on:
   push:
     branches: [main]
     paths:
+      - .github/workflows/android-release.yml
       - app.json
       - assets/**
       - modules/**
       - package*.json
       - plugins/**
       - src/**
+      - raspberry/**
+      - tests/**
 
 permissions:
   contents: read
@@ -36,12 +39,12 @@ jobs:
           distribution: temurin
           java-version: "17"
       - run: npm ci
-      - run: npm run lint && npm run typecheck
+      - run: npm run lint && npm run typecheck && npm test
       - name: Build Android APK
         run: |
           npx expo prebuild --platform android --no-install
           cd android
-          ./gradlew :app:assembleRelease --no-daemon
+          ./gradlew :nexo-network:testReleaseUnitTest :app:assembleRelease --no-daemon
       - name: Save build input for local signing
         if: github.event_name != 'workflow_dispatch'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -71,7 +74,12 @@ jobs:
           "$apksigner" sign --ks "$signing_dir/nexo.p12" --ks-type PKCS12 --ks-key-alias nexo \
             --ks-pass env:SIGNING_PASSWORD --out release/Nexo-Android.apk \
             android/app/build/outputs/apk/release/app-release.apk
-          "$apksigner" verify --verbose --print-certs release/Nexo-Android.apk
+          certificate="$("$apksigner" verify --verbose --print-certs release/Nexo-Android.apk)"
+          fingerprint="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$certificate")"
+          if [[ "$fingerprint" != 'f2533ae24a293a1d476a0bf688d49590c4f65ff9704e3385e7b4c7ef93ece811' ]]; then
+            echo "::error::The APK was not signed with the original Nexo certificate."
+            exit 1
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name == 'workflow_dispatch'
         with:

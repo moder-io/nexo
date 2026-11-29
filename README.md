@@ -62,7 +62,7 @@ En **Red**, puedes ver los totales de tráfico, buscar clientes y filtrar los pa
 
 ## Samba en Android
 
-En **Ajustes → Samba**, añade el nombre o IP del servidor, el nombre del recurso compartido (por ejemplo, `documentos`), el usuario y su contraseña. El puerto predeterminado es 445. Nexo negocia SMB 2/3 con firma requerida. Usa la red local o tu túnel VPN. En **Archivos**, abre el recurso para navegar, crear carpetas, subir archivos sin sobrescribir otros y descargar o compartirlos.
+En **Ajustes → Samba**, añade el nombre o IP del servidor, el nombre del recurso compartido (por ejemplo, `documentos`), el usuario y su contraseña. El puerto predeterminado es 445. Nexo negocia SMB 2/3 con firma requerida. Usa la red local o tu túnel VPN. En **Archivos**, abre el recurso para navegar, crear carpetas, subir archivos sin sobrescribir otros y descargar o compartirlos. Las subidas leen el documento directamente desde el selector de Android. Las copias para compartir caducan tras 24 horas y Nexo las limpia al inicializar el módulo o al descargar otro archivo.
 
 ## SSH en Android
 
@@ -81,6 +81,7 @@ En **Servidores**, selecciona una conexión y pulsa **Abrir terminal**. Escribe 
 ```bash
 npm run lint
 npm run typecheck
+npm test # Node.js 22 y Python 3
 npx expo export --platform web
 ```
 

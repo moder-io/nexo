@@ -150,10 +150,9 @@ export function readPiHoleActivity(profile: Profile, activity: PiHoleActivity) {
 }
 
 export function changeBlocking(profile: Profile, enabled: boolean, seconds = 300) {
-  return withPiHole(profile, async headers => {
-    await json<Blocking>(profile.host, '/api/dns/blocking', 'POST', headers, { blocking: enabled, timer: enabled ? null : seconds });
-    return piHoleSnapshot(profile, headers);
-  });
+  return withPiHole(profile, headers => json<Blocking>(
+    profile.host, '/api/dns/blocking', 'POST', headers, { blocking: enabled, timer: enabled ? null : seconds },
+  ));
 }
 
 export function editDomain(profile: Profile, type: DomainRule['type'], value: string, remove = false) {
@@ -165,7 +164,6 @@ export function editDomain(profile: Profile, type: DomainRule['type'], value: st
     const path = '/api/domains/' + type + '/exact';
     if (remove) await json(profile.host, path + '/' + encodeURIComponent(domain), 'DELETE', headers);
     else await json(profile.host, path, 'POST', headers, { domain, comment: 'Nexo', enabled: true });
-    return piHoleSnapshot(profile, headers);
   });
 }
 
@@ -194,7 +192,6 @@ export async function readWireGuard(profile: Profile) {
 
 export async function togglePeer(profile: Profile, peer: Peer) {
   await json(profile.host, '/v1/wireguard/' + (peer.paused ? 'resume' : 'pause'), 'POST', bearer(profile), { publicKey: peer.publicKey });
-  return readWireGuard(profile);
 }
 
 export function formatBytes(bytes: number) {

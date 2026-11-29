@@ -13,7 +13,7 @@ type NetworkModule = {
   smbList(profile: Profile, path: string[]): Promise<SmbEntry[]>;
   smbMkdir(profile: Profile, path: string[]): Promise<void>;
   smbDownload(profile: Profile, path: string[]): Promise<string>;
-  smbUpload(profile: Profile, path: string[], fileUri: string): Promise<void>;
+  smbUpload(profile: Profile, path: string[], documentUri: string): Promise<void>;
 };
 
 export const nativeNetwork = requireOptionalNativeModule<NetworkModule>('NexoNetwork');

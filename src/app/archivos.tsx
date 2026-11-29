@@ -54,7 +54,7 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
               }, 'No se pudo crear la carpeta. Comprueba el nombre y el permiso de escritura.', true)}>Crear carpeta</Button>
             </> : null}
             <Button disabled={task.busy} onPress={() => void task.run(async () => {
-              const selected = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+              const selected = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: false });
               if (selected.canceled) return;
               const file = selected.assets[0];
               await client.smbUpload(profile, [...path, file.name], file.uri);
