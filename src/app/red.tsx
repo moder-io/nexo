@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Field } from '../components/field';
-import { Button, Confirm, Feedback, Metric, PageHeader, Screen, Section, ui, type PendingAction } from '../components/panel';
+import { Button, Confirm, Feedback, Metric, PageHeader, Screen, Section, usePanel, type PendingAction } from '../components/panel';
 import { useIntegrations } from '../lib/integrations';
 import { changeBlocking, editDomain, formatBytes, readPiHole, readPiHoleActivity, readWireGuard, togglePeer, type Peer, type PiHoleActivity, type Profile } from '../lib/network-api';
 import { refreshAfterChange } from '../lib/refresh-after-change';
@@ -17,6 +17,7 @@ const activities: { id: PiHoleActivity; title: string }[] = [
 const number = (value: number) => value.toLocaleString('es-ES');
 
 function PiHolePanel({ profile }: { profile: Profile }) {
+  const { ui } = usePanel();
   const task = useServiceTask();
   const [data, setData] = useState<Awaited<ReturnType<typeof readPiHole>> | null>(null);
   const [domain, setDomain] = useState('');
@@ -119,6 +120,7 @@ function PiHolePanel({ profile }: { profile: Profile }) {
 const peerFilters = ['Todos', 'Recientes', 'Pausados'] as const;
 
 function WireGuardPanel({ profile }: { profile: Profile }) {
+  const { ui } = usePanel();
   const task = useServiceTask();
   const [snapshot, setSnapshot] = useState<{ data: Awaited<ReturnType<typeof readWireGuard>>; time: number }>();
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -199,6 +201,7 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
 }
 
 export default function Red() {
+  const { ui } = usePanel();
   const router = useRouter();
   const { profiles } = useIntegrations();
   return (

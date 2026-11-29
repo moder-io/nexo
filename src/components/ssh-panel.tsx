@@ -4,11 +4,15 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useIntegrations } from '../lib/integrations';
 import { nativeNetwork } from '../lib/native-network';
 import type { Profile } from '../lib/network-api';
+import { usePreferences } from '../lib/preferences';
 import { useServiceTask } from '../lib/service-task';
-import { Button, colors, Feedback, Icon, Section, ui } from './panel';
+import { Button, Feedback, Icon, Section, usePanel } from './panel';
 
 function Terminal({ profile, transport }: { profile: Profile; transport: NonNullable<typeof nativeNetwork> }) {
+  const { colors, ui } = usePanel();
   const task = useServiceTask();
+  const { prefs } = usePreferences();
+  const fontSize = prefs.terminalFontSize;
   const [session, setSession] = useState<string | null>(null);
   const [output, setOutput] = useState('');
   const [command, setCommand] = useState('');
@@ -90,9 +94,9 @@ function Terminal({ profile, transport }: { profile: Profile; transport: NonNull
       <Feedback text={task.error} error />
       <Feedback text={status} />
       {session || output ? (
-        <ScrollView ref={scroll} nestedScrollEnabled style={styles.console}
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
-          <Text selectable style={styles.output}>{transcript || 'Esperando al servidor…'}</Text>
+        <ScrollView ref={scroll} nestedScrollEnabled style={[styles.console, { backgroundColor: colors.bg }]}
+          onContentSizeChange={prefs.terminalAutoScroll ? () => scroll.current?.scrollToEnd({ animated: false }) : undefined}>
+          <Text selectable style={[styles.output, { color: colors.white, fontSize, lineHeight: fontSize + 6 }]}>{transcript || 'Esperando al servidor…'}</Text>
         </ScrollView>
       ) : null}
       {session ? (
@@ -101,7 +105,7 @@ function Terminal({ profile, transport }: { profile: Profile; transport: NonNull
             placeholderTextColor={colors.dim} autoCapitalize="none" autoCorrect={false}
             autoComplete="off" spellCheck={false} value={command} onChangeText={setCommand}
             returnKeyType="send" submitBehavior="submit" onSubmitEditing={() => send(command + '\n')}
-            style={styles.input} />
+            style={[styles.input, { backgroundColor: colors.bg, borderColor: colors.line, color: colors.white, fontSize }]} />
           <View style={styles.actions}>
             <Button disabled={task.busy} onPress={() => send(command + '\n')}>Enviar</Button>
             <Button secondary disabled={task.busy} onPress={() => send('\u0003')}>Ctrl+C</Button>
@@ -117,6 +121,7 @@ function Terminal({ profile, transport }: { profile: Profile; transport: NonNull
 }
 
 export function SshPanel() {
+  const { colors, ui } = usePanel();
   const router = useRouter();
   const { sshServers, ready } = useIntegrations();
   const [selectedId, setSelectedId] = useState<string>();
@@ -132,7 +137,7 @@ export function SshPanel() {
         <Section title="Conexiones SSH" />
         {sshServers.map(({ id, profile }) => (
           <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: selected?.id === id }}
-            onPress={() => setSelectedId(id)} style={({ pressed }) => [styles.server, (pressed || selected?.id === id) && styles.selected]}>
+            onPress={() => setSelectedId(id)} style={({ pressed }) => [styles.server, { borderColor: colors.line }, (pressed || selected?.id === id) && { backgroundColor: colors.bg, borderColor: colors.lime }]}>
             <Icon name="server" size={20} color={selected?.id === id ? colors.lime : colors.dim} />
             <View style={ui.rowBody}>
               <Text style={ui.rowTitle}>{profile.name || profile.host}</Text>
@@ -154,13 +159,12 @@ export function SshPanel() {
 }
 
 const styles = StyleSheet.create({
-  server: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, minHeight: 56, borderRadius: 12, borderWidth: 1, borderColor: colors.line },
-  selected: { backgroundColor: colors.bg, borderColor: colors.lime },
-  console: { height: 240, flexGrow: 0, backgroundColor: colors.bg, borderRadius: 12 },
-  output: { color: colors.white, fontFamily: 'monospace', fontSize: 13, lineHeight: 19, padding: 12 },
+  server: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, minHeight: 56, borderRadius: 12, borderWidth: 1 },
+  console: { height: 240, flexGrow: 0, borderRadius: 12 },
+  output: { fontFamily: 'monospace', padding: 12 },
   input: {
-    backgroundColor: colors.bg, borderColor: colors.line, borderWidth: 1, borderRadius: 12,
-    color: colors.white, fontFamily: 'monospace', minHeight: 46, paddingHorizontal: 12,
+    borderWidth: 1, borderRadius: 12,
+    fontFamily: 'monospace', minHeight: 46, paddingHorizontal: 12,
   },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

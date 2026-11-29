@@ -1,20 +1,19 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { type ComponentProps, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, type ComponentProps, type ReactNode } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-export const colors = {
-  bg: '#101310', panel: '#1B201B', line: '#354036', white: '#F4F7F0',
-  dim: '#A8B0A0', lime: '#D9FC76', dark: '#1B2709', bad: '#FFAA98',
-};
+import { usePreferences, type Palette } from '../lib/preferences';
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
-export function Icon({ name, size = 22, color = colors.lime }: { name: IconName; size?: number; color?: string }) {
-  return <MaterialCommunityIcons name={name} size={size} color={color} />;
+export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color?: ColorValue }) {
+  const { colors } = usePreferences();
+  return <MaterialCommunityIcons name={name} size={size} color={color ?? colors.lime} />;
 }
 
 export function Screen({ children }: { children: ReactNode }) {
+  const { ui } = usePanel();
   return (
     <SafeAreaView style={ui.screen} edges={['top']}>
       <ScrollView
@@ -27,6 +26,7 @@ export function Screen({ children }: { children: ReactNode }) {
 }
 
 export function PageHeader({ title, icon }: { title: string; icon: IconName }) {
+  const { ui } = usePanel();
   return (
     <View style={ui.pageHeader}>
       <Text accessibilityRole="header" style={ui.display}>{title}</Text>
@@ -36,6 +36,7 @@ export function PageHeader({ title, icon }: { title: string; icon: IconName }) {
 }
 
 export function Metric({ value, label }: { value: string; label: string }) {
+  const { ui } = usePanel();
   return (
     <View style={ui.metric}>
       <Text style={ui.metricValue}>{value}</Text>
@@ -47,6 +48,7 @@ export function Metric({ value, label }: { value: string; label: string }) {
 export function Button({ children, onPress, secondary, disabled }: {
   children: string; onPress: () => void; secondary?: boolean; disabled?: boolean;
 }) {
+  const { colors, ui } = usePanel();
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
       style={({ pressed }) => [ui.button, secondary && ui.secondary, (pressed || disabled) && { opacity: .56 }]}>
@@ -56,6 +58,7 @@ export function Button({ children, onPress, secondary, disabled }: {
 }
 
 export function Section({ title, detail, onPress }: { title: string; detail?: string; onPress?: () => void }) {
+  const { ui } = usePanel();
   return (
     <View style={ui.section}>
       <Text accessibilityRole="header" style={ui.sectionTitle}>{title}</Text>
@@ -71,6 +74,7 @@ export function Section({ title, detail, onPress }: { title: string; detail?: st
 export type PendingAction = { title: string; detail: string; execute: () => void };
 
 export function Confirm({ pending, onClose }: { pending: PendingAction | null; onClose: () => void }) {
+  const { ui } = usePanel();
   return (
     <Modal visible={pending !== null} transparent animationType="fade" onRequestClose={onClose}>
       <View style={ui.overlay}>
@@ -91,12 +95,19 @@ export function Confirm({ pending, onClose }: { pending: PendingAction | null; o
 }
 
 export function Feedback({ text, error }: { text: string; error?: boolean }) {
+  const { ui } = usePanel();
   return text ? <Text accessibilityLiveRegion="polite" style={[ui.notice, error && ui.error]}>{text}</Text> : null;
 }
 
-export const ui = StyleSheet.create({
+export function usePanel() {
+  const { colors, prefs } = usePreferences();
+  const ui = useMemo(() => panelStyles(colors, prefs.compact), [colors, prefs.compact]);
+  return { colors, ui };
+}
+
+const panelStyles = (colors: Palette, compact: boolean) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  scroll: { width: '100%', maxWidth: 620, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 30, gap: 16 },
+  scroll: { width: '100%', maxWidth: 620, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 30, gap: compact ? 10 : 16 },
   pageHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 2 },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   metric: { flex: 1, minWidth: 100, padding: 11, backgroundColor: colors.bg, borderRadius: 12, gap: 3 },
@@ -105,16 +116,15 @@ export const ui = StyleSheet.create({
   muted: { color: colors.dim, fontSize: 14, lineHeight: 20 },
   section: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   sectionTitle: { color: colors.white, fontSize: 20, fontWeight: '700', letterSpacing: -.5, flexShrink: 1 },
-  card: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: 18, padding: 16, gap: 12 },
+  card: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: 18, padding: compact ? 12 : 16, gap: compact ? 8 : 12 },
   link: { color: colors.lime, fontSize: 12, fontWeight: '700' },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 34 },
   list: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: 19, paddingHorizontal: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 72, paddingVertical: 10,
+  row: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: compact ? 56 : 72, paddingVertical: 10,
     borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
   rowBody: { flex: 1 },
   rowTitle: { color: colors.white, fontSize: 14, fontWeight: '700', marginBottom: 2 },
-  entityIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#2C3228', alignItems: 'center', justifyContent: 'center' },
-  entityIconActive: { backgroundColor: '#344127' },
+  entityIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: colors.tile, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.lime },
   action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 9 },
   button: { minHeight: 48, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.lime },

@@ -1,26 +1,33 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Field } from '../components/field';
-import { Button, colors, Feedback, Icon, PageHeader, Screen, Section, ui } from '../components/panel';
+import { Button, Feedback, Icon, PageHeader, Screen, Section, usePanel } from '../components/panel';
 import { useIntegrations } from '../lib/integrations';
 import { nativeNetwork, type SmbEntry } from '../lib/native-network';
 import { formatBytes, type Profile } from '../lib/network-api';
+import { usePreferences } from '../lib/preferences';
 import { useServiceTask } from '../lib/service-task';
 
 function Explorer({ profile, client }: { profile: Profile; client: NonNullable<typeof nativeNetwork> }) {
+  const { colors, ui } = usePanel();
   const task = useServiceTask();
+  const { prefs } = usePreferences();
   const [location, setLocation] = useState<{ path: string[]; entries: SmbEntry[] } | null>(null);
   const [directoryName, setDirectoryName] = useState('');
   const [newFolder, setNewFolder] = useState(false);
   const [limit, setLimit] = useState(60);
   const path = location?.path ?? [];
 
+  const entries = useMemo(() => (
+    [...(location?.entries ?? [])].sort((a, b) =>
+      (prefs.foldersFirst ? Number(b.directory) - Number(a.directory) : 0) || a.name.localeCompare(b.name))
+  ), [location, prefs.foldersFirst]);
+
   async function open(target: string[]) {
     const entries = await client.smbList(profile, target);
-    entries.sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
     setLocation({ path: target, entries });
     setLimit(60);
   }
@@ -65,7 +72,7 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
       </View>
       {location ? (
         <View style={ui.list}>
-          {location.entries.slice(0, limit).map(entry => (
+          {entries.slice(0, limit).map(entry => (
             <Pressable key={entry.name} accessibilityRole="button"
               accessibilityLabel={(entry.directory ? 'Abrir carpeta ' : 'Descargar ') + entry.name}
               disabled={task.busy} style={({ pressed }) => [ui.row, pressed && { opacity: .6 }]} onPress={() => {
@@ -84,8 +91,8 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
               <Icon name={entry.directory ? 'chevron-right' : 'download-outline'} size={20} color={colors.dim} />
             </Pressable>
           ))}
-          {!location.entries.length ? <Text style={[ui.muted, { padding: 12 }]}>Carpeta vacía.</Text> : null}
-          {location.entries.length > limit ? <Button secondary onPress={() => setLimit(limit + 60)}>Mostrar más</Button> : null}
+          {!entries.length ? <Text style={[ui.muted, { padding: 12 }]}>Carpeta vacía.</Text> : null}
+          {entries.length > limit ? <Button secondary onPress={() => setLimit(limit + 60)}>Mostrar más</Button> : null}
         </View>
       ) : null}
     </>
@@ -93,6 +100,7 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
 }
 
 export default function Archivos() {
+  const { ui } = usePanel();
   const router = useRouter();
   const { profiles } = useIntegrations();
   const profile = profiles.samba;

@@ -1,7 +1,9 @@
+import Constants from 'expo-constants';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
+import { Personalization } from '../components/personalization';
 import { Field } from '../components/field';
-import { Button, Confirm, Feedback, Icon, PageHeader, Screen, Section, ui, type PendingAction } from '../components/panel';
+import { Button, Confirm, Feedback, Icon, PageHeader, Screen, Section, usePanel, type PendingAction } from '../components/panel';
 import { useIntegrations } from '../lib/integrations';
 import { nativeNetwork } from '../lib/native-network';
 import { serviceNames, validateProfile, type Profile, type Service } from '../lib/network-api';
@@ -17,6 +19,7 @@ const descriptions: Record<Service, string> = {
 function Form({ service, profile, sshId, onDone }: {
   service: Service; profile?: Profile; sshId?: string; onDone?: () => void;
 }) {
+  const { ui } = usePanel();
   const { save, remove } = useIntegrations();
   const task = useServiceTask();
   const [editing, setEditing] = useState(Boolean(onDone));
@@ -112,11 +115,14 @@ function Form({ service, profile, sshId, onDone }: {
 }
 
 export default function Ajustes() {
+  const { ui } = usePanel();
   const { canConfigure, ready, loadError, profiles, sshServers } = useIntegrations();
   const [addingSsh, setAddingSsh] = useState(false);
   return (
     <Screen>
       <PageHeader title="Ajustes" icon="tune-variant" />
+      <Personalization />
+      <Section title="Conexiones" />
       <Feedback text={loadError} error />
       {!canConfigure ? (
         <View style={ui.card}>
@@ -138,6 +144,10 @@ export default function Ajustes() {
           ))}
         </>
       ) : <Text style={ui.muted}>Cargando conexiones…</Text>}
+      <View style={ui.card}>
+        <Section title="Acerca de Nexo" detail={Constants.expoConfig?.version} />
+        <Text style={ui.muted}>Panel para gestionar servidores, red y archivos.</Text>
+      </View>
     </Screen>
   );
 }
