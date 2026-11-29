@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, Icon, Metric, PageHeader, Screen, Section, ui, type IconName } from '../components/panel';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { colors, Icon, Metric, Screen, Section, ui, type IconName } from '../components/panel';
 import { useIntegrations } from '../lib/integrations';
 
 function Shortcut({ title, detail, icon, onPress }: {
@@ -26,7 +26,10 @@ export default function Index() {
 
   return (
     <Screen>
-      <PageHeader title="Nexo" icon="connection" />
+      <View style={ui.pageHeader}>
+        <Text accessibilityRole="header" style={ui.display}>Nexo</Text>
+        <Image source={require('../../assets/favicon.png')} style={styles.logo} accessible={false} />
+      </View>
       <View style={ui.card}>
         <Section title="Conexiones" detail={ready ? undefined : 'Cargando…'} />
         <View style={ui.metrics}>
@@ -44,6 +47,7 @@ export default function Index() {
 }
 
 const styles = StyleSheet.create({
+  logo: { width: 38, height: 38 },
   shortcut: { flexDirection: 'row', alignItems: 'center' },
   pressed: { backgroundColor: colors.bg, borderColor: colors.lime },
 });
