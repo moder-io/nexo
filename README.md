@@ -15,7 +15,7 @@ Descarga el APK de la [última versión](https://github.com/moder-io/nexo/releas
 
 ## Desarrollo local
 
-Usa Node.js 22.15 o posterior dentro de la rama 22 y npm. Para ejecutar las pruebas del servicio de Raspberry necesitas Python 3. Para compilar Android, usa JDK 17, Android SDK Platform 36 y Build Tools 36.0.0. Configura el SDK y prepara un emulador o un dispositivo con depuración USB.
+Usa Node.js 22.18 o posterior dentro de la rama 22 y npm. Para ejecutar las pruebas del servicio de Raspberry necesitas Python 3. Para compilar Android, usa JDK 17, Android SDK Platform 36 y Build Tools 36.0.0. Configura el SDK y prepara un emulador o un dispositivo con depuración USB.
 
 ```bash
 npm ci
