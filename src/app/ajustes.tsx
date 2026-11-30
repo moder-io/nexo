@@ -10,7 +10,7 @@ import { serviceNames, validateProfile, type Profile, type Service } from '../li
 import { useServiceTask } from '../lib/service-task';
 
 const descriptions: Record<Service, string> = {
-  pihole: 'Pi-hole v6 por HTTPS. Usa la contraseña de aplicación si activaste 2FA.',
+  pihole: 'Pi-hole v6 por HTTP o HTTPS. Usa la contraseña de aplicación si activaste 2FA.',
   wireguard: 'WireGuard manual por HTTPS. Instala el servicio de Nexo en tu Raspberry e introduce su token.',
   samba: 'SMB 2 o 3 con el nombre del recurso compartido, normalmente en el puerto 445.',
   ssh: 'La primera conexión te pedirá que verifiques la huella del servidor.',
@@ -82,7 +82,7 @@ function Form({ service, profile, sshId, onDone }: {
       {supported && editing ? (
         <>
           {service === 'ssh' ? <Field label="Nombre (opcional)" {...fields('name')} maxLength={60} placeholder="Raspberry" /> : null}
-          <Field label={http ? 'Dirección HTTPS' : 'Servidor o IP'} {...fields('host')}
+          <Field label={service === 'pihole' ? 'Dirección HTTP o HTTPS' : http ? 'Dirección HTTPS' : 'Servidor o IP'} {...fields('host')}
             placeholder={http ? 'https://servidor.example.com' : '192.168.1.10'} keyboardType="url" />
           {!http ? <>
             <Field label="Puerto" {...fields('port')} keyboardType="number-pad" placeholder={service === 'ssh' ? '22' : '445'} />

@@ -4,7 +4,7 @@ const { AndroidConfig, withAndroidManifest, withDangerousMod } = require('expo/c
 
 const networkSecurityConfig = `<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-  <base-config>
+  <base-config cleartextTrafficPermitted="true">
     <trust-anchors>
       <certificates src="system" />
       <certificates src="user" />

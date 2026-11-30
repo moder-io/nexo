@@ -22,8 +22,11 @@ export function validateProfile(service: Service, input: Profile): Profile {
   const secret = input.secret ?? '';
   const user = input.user?.trim() ?? '';
   if (service === 'pihole' || service === 'wireguard') {
-    if (!/^https:\/\/(?:[a-z\d.-]+|\[[a-f\d:]+\])(?::\d{1,5})?$/i.test(host) || host.length > 240) {
-      throw new Error('Introduce la dirección HTTPS del servicio, sin rutas ni parámetros.');
+    if (!/^https?:\/\/(?:[a-z\d.-]+|\[[a-f\d:]+\])(?::\d{1,5})?$/i.test(host) || host.length > 240
+      || (service === 'wireguard' && !/^https:/i.test(host))) {
+      throw new Error(service === 'pihole'
+        ? 'Introduce la dirección HTTP o HTTPS de Pi-hole, sin rutas ni parámetros.'
+        : 'Introduce la dirección HTTPS del servicio, sin rutas ni parámetros.');
     }
     const port = host.match(/:(\d+)$/)?.[1];
     if (port && (Number(port) < 1 || Number(port) > 65535)) throw new Error('El puerto no es válido.');
@@ -78,7 +81,9 @@ async function json<T>(origin: string, path: string, method: 'GET' | 'POST' | 'D
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch {
-      throw new Error('No se pudo conectar. Revisa la red, la dirección y el certificado HTTPS.');
+      throw new Error(/^https:/i.test(origin)
+        ? 'No se pudo conectar. Revisa la red, la dirección y el certificado HTTPS.'
+        : 'No se pudo conectar. Revisa la red y la dirección HTTP.');
     }
     if (!response.ok) throw new HttpError(response.status);
     if (response.status === 204) return undefined as T;

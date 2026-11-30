@@ -28,7 +28,7 @@ SSH y Samba requieren el módulo nativo de la compilación Android. Con `npm run
 
 ### Pi-hole v6
 
-En **Ajustes → Pi-hole**, introduce el origen HTTPS de Pi-hole y la contraseña de aplicación o cuenta. Usa una contraseña de aplicación si activaste 2FA. La conexión necesita un certificado HTTPS de confianza para Android. En **Red**, puedes consultar el bloqueo y las estadísticas DNS, pausar el filtro durante 5, 15, 30 o 60 minutos, reactivarlo y gestionar reglas de dominios exactos. En **Actividad DNS** puedes consultar los diez primeros dominios permitidos, dominios bloqueados y clientes. Si la contraseña de aplicación no tiene permisos para un cambio, revisa los permisos en tu instalación de Pi-hole.
+En **Ajustes → Pi-hole**, introduce el origen HTTP o HTTPS de Pi-hole y la contraseña de aplicación o cuenta. Por ejemplo, `http://192.168.1.10` o `https://pihole.example.com`. Usa una contraseña de aplicación si activaste 2FA. En Android, usa HTTP en una red local de confianza, ya que las credenciales viajan sin cifrar. Para HTTPS, el certificado debe ser de confianza para el dispositivo. En **Red**, puedes consultar el bloqueo y las estadísticas DNS, pausar el filtro durante 5, 15, 30 o 60 minutos, reactivarlo y gestionar reglas de dominios exactos. En **Actividad DNS** puedes consultar los diez primeros dominios permitidos, dominios bloqueados y clientes. Si la contraseña de aplicación no tiene permisos para un cambio, revisa los permisos en tu instalación de Pi-hole.
 
 [Documentación de la API de Pi-hole](https://docs.pi-hole.net/api/)
 
