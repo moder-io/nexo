@@ -4,7 +4,7 @@ Usa una compilación de Nexo en un dispositivo o emulador que pueda llegar a ser
 
 ## SSH
 
-1. Configura una cuenta de prueba en un servidor OpenSSH con clave de host ECDSA. Obtén su huella siguiendo el [README](../README.md#ssh-en-android).
+1. Configura una cuenta de prueba en un servidor OpenSSH con clave de host ECDSA. Obtén su huella siguiendo el [guía de SSH](integraciones.md#ssh-en-android).
 2. En **Ajustes → Añadir servidor SSH**, guarda la conexión tras comprobar que Nexo muestra la misma huella.
 3. Cierra y vuelve a abrir la app. En **Servidores**, selecciona el perfil, abre la terminal y ejecuta `printf '%s\n' nexo-ssh-ok`.
 4. Comprueba que el perfil sigue guardado y la terminal muestra `nexo-ssh-ok`.
