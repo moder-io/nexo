@@ -15,14 +15,18 @@ Descarga el APK de la [última versión](https://github.com/moder-io/nexo/releas
 
 ## Desarrollo local
 
-Necesitas Node.js 22 y npm. Para compilar en Android, instala el SDK de Android y prepara un emulador o un dispositivo con depuración USB.
+Usa Node.js 22.15 o posterior dentro de la rama 22 y npm. Para ejecutar las pruebas del servicio de Raspberry necesitas Python 3. Para compilar Android, usa JDK 17, Android SDK Platform 36 y Build Tools 36.0.0. Configura el SDK y prepara un emulador o un dispositivo con depuración USB.
 
 ```bash
 npm ci
 npm run android
 ```
 
-SSH y Samba requieren el módulo nativo de la compilación Android. Con `npm run web` puedes abrir una vista de la interfaz en el navegador. Pi-hole y WireGuard se configuran desde la app móvil.
+| Plataforma | Alcance |
+| --- | --- |
+| Android | Plataforma de distribución. SSH y Samba requieren la compilación nativa de Nexo. Pi-hole y WireGuard se configuran en la app. |
+| Web | Vista de la interfaz con `npm run web`. La exportación se verifica en CI. |
+| iOS | Vista de desarrollo con `npm run ios`. Las integraciones HTTP se pueden configurar en la app móvil y quedan pendientes de validación en iOS. SSH y Samba requieren Android. |
 
 ## Configurar las integraciones
 
@@ -97,4 +101,12 @@ npx expo export --platform web
 
 Abre una [incidencia](https://github.com/moder-io/nexo/issues) para informar de un error o proponer una mejora. Para errores, indica la versión de Nexo, la plataforma y los pasos para reproducirlos. Anonimiza las direcciones privadas y elimina credenciales, tokens y claves de los registros o capturas.
 
-Para enviar cambios, abre una pull request con una descripción y los resultados de las comprobaciones anteriores. GitHub Actions ejecuta las pruebas y compila el APK en el flujo [Android build](https://github.com/moder-io/nexo/actions/workflows/android-release.yml).
+Para enviar cambios, abre una pull request con una descripción y los resultados de las comprobaciones anteriores. El flujo [Android build](https://github.com/moder-io/nexo/actions/workflows/android-release.yml) ejecuta lint, TypeScript y las pruebas de Node, Python y Kotlin, exporta la vista web y compila el APK. Si tu cambio afecta a las conexiones o a la transferencia de archivos, sigue la [verificación de integraciones en Android](docs/verificacion-android.md).
+
+Los problemas de seguridad se reportan por el [canal privado descrito en la política de seguridad](SECURITY.md).
+
+## Publicar una versión de Android
+
+1. Actualiza `version` en `app.json` y `package.json`, sincroniza el lockfile con `npm install --package-lock-only` e incrementa `expo.android.versionCode`.
+2. Una vez fusionados los cambios en `main`, ejecuta **Android build → Run workflow** sobre `main` e indica los cambios de la versión en `release_notes`.
+3. El flujo compara la versión con la última publicación, compila, firma y verifica el APK. GitHub Releases recibe el APK, su checksum y las notas introducidas.

@@ -62,7 +62,7 @@ export function validateProfile(service: Service, input: Profile): Profile {
 }
 
 class HttpError extends Error {
-  constructor(public readonly status: number) {
+  constructor(status: number) {
     super(status === 401 || status === 403
       ? 'El servidor rechazó las credenciales o los permisos.'
       : 'El servidor devolvió HTTP ' + status + '.');

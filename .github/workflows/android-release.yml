@@ -1,12 +1,22 @@
 name: Android build
 
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "Cambios que se mostrarán en GitHub Releases"
+        required: true
+        type: string
   push:
     branches: [main]
     paths:
       - .github/workflows/android-release.yml
       - app.json
+      - eslint.config.js
+      - tsconfig.json
+      - scripts/**
       - assets/**
       - modules/**
       - package*.json
@@ -19,17 +29,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  group: android-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && 'release' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   android:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -40,13 +52,26 @@ jobs:
           java-version: "17"
       - run: npm ci
       - run: npm run lint && npm run typecheck && npm test
+      - run: node scripts/check-version.cjs
+      - run: npx expo export --platform web
+      - name: Check release version
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous_tag="$(gh release view --json tagName --jq .tagName)"
+          release_tag="v$(node scripts/check-version.cjs "$previous_tag")"
+          if git show-ref --verify --quiet "refs/tags/$release_tag"; then
+            echo "::error::La etiqueta $release_tag ya existe."
+            exit 1
+          fi
       - name: Build Android APK
         run: |
           npx expo prebuild --platform android --no-install
           cd android
           ./gradlew :nexo-network:testReleaseUnitTest :app:assembleRelease --no-daemon
       - name: Save build input for local signing
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nexo-android-signing-input
@@ -105,11 +130,13 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           version="$(jq -er '.expo.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' app.json)"
           tag="v$version"
           mv release/Nexo-Android.apk "release/Nexo-$tag-Android.apk"
           (cd release && sha256sum "Nexo-$tag-Android.apk" > SHA256SUMS.txt)
+          printf '%s\n' "$RELEASE_NOTES" > release/notes.md
           gh release create "$tag" "release/Nexo-$tag-Android.apk" release/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "Nexo $version · Android" \
-            --notes 'APK firmado para instalar Nexo en Android. Incluye Pi-hole, WireGuard manual, Samba, SSH y servidores HTTPS configurables.'
+            --notes-file release/notes.md
