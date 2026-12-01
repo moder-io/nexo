@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+  <!-- xterm -->
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #101515; }
+    #terminal { position: absolute; inset: 9px 10px 4px; }
+  </style>
+</head>
+<body>
+  <div id="terminal" aria-label="Terminal SSH"></div>
+  <script>
+    const send = (type, payload) => window.ReactNativeWebView.postMessage(JSON.stringify({ type, ...payload }));
+    const container = document.getElementById('terminal');
+    const terminal = new Terminal({
+      cursorBlink: true, fontFamily: 'monospace', scrollback: 1500, fontSize: 14,
+      theme: { background: '#101515', foreground: '#e1ede8', cursor: '#8de8b0', selectionBackground: '#355348' },
+    });
+    const fit = new FitAddon.FitAddon();
+    terminal.loadAddon(fit);
+    terminal.open(container);
+    let follow = true;
+
+    const input = data => send('input', { data });
+
+    terminal.onData(input);
+    terminal.onResize(size => send('resize', size));
+    terminal.onSelectionChange(() => send('selection', { active: terminal.hasSelection() }));
+    new ResizeObserver(() => fit.fit()).observe(container);
+    window.nexo = {
+      write(data) {
+        const previous = terminal.buffer.active.viewportY;
+        terminal.write(data, () => {
+          if (follow) terminal.scrollToBottom();
+          else terminal.scrollToLine(previous);
+        });
+      },
+      reset: () => terminal.reset(),
+      focus() {
+        terminal.focus();
+        send('keyboard', {});
+      },
+      copy() {
+        const selection = terminal.getSelection();
+        if (selection) return send('copy', { data: selection });
+        const buffer = terminal.buffer.active;
+        const lines = [];
+        for (let row = buffer.viewportY; row < buffer.viewportY + terminal.rows; row++) {
+          const line = buffer.getLine(row);
+          const wraps = buffer.getLine(row + 1)?.isWrapped;
+          if (line) lines.push(line.translateToString(!wraps), wraps ? '' : '\n');
+        }
+        send('copy', { data: lines.join('').trimEnd() });
+      },
+      paste: text => terminal.paste(text),
+      key(key) {
+        if (key === 'Tab') return input('\t');
+        if (key === 'Esc') return input('\x1b');
+        const special = { PageUp: '5~', PageDown: '6~', Delete: '3~' };
+        if (special[key]) return input('\x1b[' + special[key]);
+        const arrows = { Up: 'A', Down: 'B', Right: 'C', Left: 'D', Home: 'H', End: 'F' };
+        if (arrows[key]) input('\x1b' + (terminal.modes.applicationCursorKeysMode ? 'O' : '[') + arrows[key]);
+      },
+      options(fontSize, autoScroll) {
+        terminal.options.fontSize = fontSize;
+        follow = autoScroll;
+        fit.fit();
+        send('resize', { cols: terminal.cols, rows: terminal.rows });
+      },
+    };
+    fit.fit();
+    send('resize', { cols: terminal.cols, rows: terminal.rows });
+    send('ready', {});
+  </script>
+</body>
+</html>

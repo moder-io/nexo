@@ -52,3 +52,17 @@ test('el índice SSH conserva el perfil anterior e ignora duplicados y registros
   assert.deepEqual(result.entries.map(({ id }) => id), ['legacy', '10']);
   assert.equal(result.failed, true);
 });
+
+test('Samba conserva la confirmación de escritura cuando falla el listado', async () => {
+  const events = [];
+  await refreshAfterChange(
+    async () => { events.push('subida confirmada'); },
+    async () => { throw new Error('listado no disponible'); },
+    () => { events.push('listado actualizado'); },
+    () => { events.push('mostrar que el archivo se subió'); },
+    () => { events.push('mostrar que el listado necesita actualizarse'); },
+  );
+  assert.deepEqual(events, [
+    'subida confirmada', 'mostrar que el archivo se subió', 'mostrar que el listado necesita actualizarse',
+  ]);
+});

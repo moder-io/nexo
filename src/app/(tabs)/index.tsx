@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Icon, Metric, Screen, Section, usePanel, type IconName } from '../components/panel';
-import { usePreferences } from '../lib/preferences';
-import { useIntegrations } from '../lib/integrations';
+import { Icon, Metric, Screen, Section, usePanel, type IconName } from '../../components/panel';
+import { usePreferences } from '../../lib/preferences';
+import { connectionStatus, useIntegrations } from '../../lib/integrations';
 
 function Shortcut({ title, detail, icon, onPress }: {
   title: string; detail: string; icon: IconName; onPress: () => void;
@@ -25,14 +25,15 @@ export default function Index() {
   const { ui } = usePanel();
   const router = useRouter();
   const { prefs } = usePreferences();
-  const { profiles, sshServers, ready } = useIntegrations();
+  const { profiles, sshServers, ready, checks } = useIntegrations();
+  const services = [['pihole', 'Pi-hole'], ['wireguard', 'WireGuard'], ['samba', 'Samba']] as const;
   const networkCount = Number(Boolean(profiles.pihole)) + Number(Boolean(profiles.wireguard));
 
   return (
     <Screen>
       <View style={ui.pageHeader}>
         <Text accessibilityRole="header" style={ui.display}>Nexo</Text>
-        <Image source={require('../../assets/favicon.png')} style={styles.logo} accessible={false} />
+        <Image source={require('../../../assets/favicon.png')} style={styles.logo} accessible={false} />
       </View>
       {prefs.dashboardSummary ? (
         <View style={ui.card}>
@@ -42,6 +43,16 @@ export default function Index() {
             <Metric value={ready ? String(networkCount) + '/2' : '—'} label="Servicios de red" />
             <Metric value={ready ? (profiles.samba ? 'Sí' : 'No') : '—'} label="Samba configurado" />
           </View>
+          {ready ? services.map(([service, label]) => {
+            const profile = profiles[service];
+            const check = checks[service];
+            return profile ? (
+              <View key={service} style={ui.row}>
+                <Text style={ui.rowTitle}>{label}</Text>
+                <Text style={[ui.muted, ui.rowBody]}>{connectionStatus(check?.profile === profile ? check : undefined)}</Text>
+              </View>
+            ) : null;
+          }) : null}
         </View>
       ) : null}
       <Shortcut title="Servidores" detail="Terminal SSH" icon="console" onPress={() => router.push('/servidores')} />

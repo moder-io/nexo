@@ -2,6 +2,9 @@ package expo.modules.nexonetwork
 
 import android.net.Uri
 import android.util.Base64
+import android.view.inputmethod.InputMethodManager
+import android.webkit.WebView
+import android.os.SystemClock
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.msfscc.fileinformation.FileStandardInformation
@@ -17,6 +20,7 @@ import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.UserInfo
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import com.jcraft.jsch.Session
@@ -135,12 +139,14 @@ private fun connectSsh(config: Map<String, String>): Session {
 
 private class SshShell(private val session: Session, private val channel: ChannelShell) {
   private val buffer = StringBuilder()
+  private val lock = java.lang.Object()
+  @Volatile private var closing = false
   private val input = channel.inputStream
   private val output: OutputStream = channel.outputStream
   @Volatile private var finished = false
 
-  fun open() {
-    channel.setPtyType("dumb")
+  fun open(cols: Int, rows: Int) {
+    channel.setPtyType("xterm-256color", cols, rows, 0, 0)
     channel.connect(12000)
     Thread({
       try {
@@ -149,10 +155,12 @@ private class SshShell(private val session: Session, private val channel: Channe
           while (true) {
             val count = reader.read(chunk)
             if (count < 0) break
-            synchronized(buffer) {
-              buffer.append(chunk, 0, count)
-              if (buffer.length > 65536) buffer.delete(0, buffer.length - 65536)
+            val keepReading = synchronized(lock) {
+              while (!closing && buffer.length >= 65536) lock.wait()
+              if (!closing) buffer.append(chunk, 0, count)
+              !closing
             }
+            if (!keepReading) break
           }
         }
       } catch (_: java.io.IOException) {
@@ -166,7 +174,12 @@ private class SshShell(private val session: Session, private val channel: Channe
 
   fun read(): Map<String, Any> {
     val closed = finished
-    val data = synchronized(buffer) { buffer.toString().also { buffer.setLength(0) } }
+    val data = synchronized(lock) {
+      buffer.toString().also {
+        buffer.setLength(0)
+        lock.notifyAll()
+      }
+    }
     return mapOf("data" to data, "closed" to closed)
   }
 
@@ -176,7 +189,16 @@ private class SshShell(private val session: Session, private val channel: Channe
     output.flush()
   }
 
+  fun resize(cols: Int, rows: Int) {
+    if (channel.isConnected) channel.setPtySize(cols, rows, 0, 0)
+  }
+
   fun close() {
+    synchronized(lock) {
+      if (closing) return
+      closing = true
+      lock.notifyAll()
+    }
     channel.disconnect()
     session.disconnect()
   }
@@ -187,8 +209,20 @@ class NexoNetworkModule : Module() {
   private fun cacheDir(): File = appContext.reactContext?.cacheDir
     ?: throw IllegalStateException("El almacenamiento de la app no está disponible.")
 
+  private fun transferProgress(id: String, total: Long): (Long) -> Unit {
+    var lastUpdate = 0L
+    return { bytes ->
+      val now = SystemClock.elapsedRealtime()
+      if (now - lastUpdate >= 180 || bytes == total) {
+        lastUpdate = now
+        sendEvent("onSmbProgress", mapOf("id" to id, "bytes" to bytes.toDouble(), "total" to total.toDouble()))
+      }
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("NexoNetwork")
+    Events("onSmbProgress")
 
     OnCreate {
       appContext.reactContext?.cacheDir?.let(::pruneSmbDownloads)
@@ -207,11 +241,12 @@ class NexoNetworkModule : Module() {
       connectSsh(profile).disconnect()
     }
 
-    AsyncFunction("sshOpen") { profile: Map<String, String> ->
+    AsyncFunction("sshOpen") { profile: Map<String, String>, cols: Int, rows: Int ->
+      require(cols in 2..500 && rows in 1..300)
       val session = connectSsh(profile)
       try {
         val shell = SshShell(session, session.openChannel("shell") as ChannelShell)
-        shell.open()
+        shell.open(cols, rows)
         java.util.UUID.randomUUID().toString().also { shells[it] = shell }
       } catch (error: Exception) {
         session.disconnect()
@@ -229,6 +264,17 @@ class NexoNetworkModule : Module() {
     AsyncFunction("sshWrite") { id: String, data: String ->
       val shell = checkNotNull(shells[id]) { "La sesión SSH está cerrada." }
       shell.write(data)
+    }
+
+    AsyncFunction("sshShowKeyboard") {
+      val webView = appContext.currentActivity?.currentFocus as? WebView
+      webView?.context?.getSystemService(InputMethodManager::class.java)
+        ?.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("sshResize") { id: String, cols: Int, rows: Int ->
+      require(cols in 2..500 && rows in 1..300)
+      shells[id]?.resize(cols, rows)
     }
 
     AsyncFunction("sshClose") { id: String ->
@@ -252,7 +298,7 @@ class NexoNetworkModule : Module() {
       withShare(profile) { it.mkdir(checkedPath(path)) }
     }
 
-    AsyncFunction("smbDownload") { profile: Map<String, String>, path: List<String> ->
+    AsyncFunction("smbDownload") { profile: Map<String, String>, path: List<String>, transferId: String ->
       val remotePath = checkedPath(path)
       require(path.isNotEmpty()) { "Selecciona un archivo." }
       val cache = cacheDir()
@@ -264,6 +310,7 @@ class NexoNetworkModule : Module() {
             val size = file.getFileInformation(FileStandardInformation::class.java).endOfFile
             val buffer = ByteArray(64 * 1024)
             target.outputStream().buffered().use { output ->
+              val progress = transferProgress(transferId, size)
               var offset = 0L
               while (offset < size) {
                 val length = minOf(buffer.size.toLong(), size - offset).toInt()
@@ -271,6 +318,7 @@ class NexoNetworkModule : Module() {
                 check(count > 0) { "El archivo cambió durante la descarga." }
                 output.write(buffer, 0, count)
                 offset += count
+                progress(offset)
               }
             }
           }
@@ -279,7 +327,7 @@ class NexoNetworkModule : Module() {
       Uri.fromFile(target).toString()
     }
 
-    AsyncFunction("smbUpload") { profile: Map<String, String>, path: List<String>, uri: String ->
+    AsyncFunction("smbUpload") { profile: Map<String, String>, path: List<String>, uri: String, transferId: String ->
       require(path.isNotEmpty()) { "Selecciona un archivo." }
       val remotePath = checkedPath(path)
       val sourceUri = Uri.parse(uri)
@@ -295,7 +343,21 @@ class NexoNetworkModule : Module() {
             SMB2CreateDisposition.FILE_CREATE, setOf(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE)).use { file ->
             created = true
             val input = checkNotNull(resolver.openInputStream(sourceUri)) { "El archivo seleccionado no está disponible." }
-            input.use { source -> file.outputStream.use { output -> source.copyTo(output) } }
+            val size = runCatching { resolver.openAssetFileDescriptor(sourceUri, "r")?.use { it.length } }.getOrNull() ?: -1L
+            val progress = transferProgress(transferId, size)
+            input.use { source ->
+              file.outputStream.use { output ->
+                val buffer = ByteArray(64 * 1024)
+                var copied = 0L
+                while (true) {
+                  val count = source.read(buffer)
+                  if (count < 0) break
+                  output.write(buffer, 0, count)
+                  copied += count
+                  progress(copied)
+                }
+              }
+            }
             file.rename(remotePath, false)
           }
           created = false

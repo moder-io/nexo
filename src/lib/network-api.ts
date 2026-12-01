@@ -18,7 +18,9 @@ export const serviceNames: Record<Service, string> = {
 };
 
 export function validateProfile(service: Service, input: Profile): Profile {
-  const host = input.host.trim().replace(/\/$/, '');
+  const address = input.host.trim();
+  const host = (service === 'pihole' ? address.replace(/\/(?:admin|api)\/?$/i, '') : address)
+    .replace(/\/$/, '');
   const secret = input.secret ?? '';
   const user = input.user?.trim() ?? '';
   if (service === 'pihole' || service === 'wireguard') {
@@ -69,32 +71,65 @@ class HttpError extends Error {
   }
 }
 
-async function json<T>(origin: string, path: string, method: 'GET' | 'POST' | 'DELETE', headers?: Record<string, string>, body?: object) {
+async function request<T>(
+  origin: string,
+  path: string,
+  method: 'GET' | 'POST' | 'DELETE',
+  consume: (response: Response) => Promise<T>,
+  options: { headers?: Record<string, string>; body?: object; probe?: boolean } = {},
+) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
     let response: Response;
     try {
       response = await fetch(origin + path, {
-        method, credentials: 'omit', redirect: 'error', signal: controller.signal,
-        headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
-        body: body ? JSON.stringify(body) : undefined,
+        method, credentials: 'omit', redirect: options.probe ? 'manual' : 'error', signal: controller.signal,
+        headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
+        body: options.body ? JSON.stringify(options.body) : undefined,
       });
     } catch {
       throw new Error(/^https:/i.test(origin)
         ? 'No se pudo conectar. Revisa la red, la dirección y el certificado HTTPS.'
-        : 'No se pudo conectar. Revisa la red y la dirección HTTP.');
+        : 'No se pudo conectar por HTTP. Comprueba la red local, el puerto y que Pi-hole admita HTTP.');
     }
-    if (!response.ok) throw new HttpError(response.status);
-    if (response.status === 204) return undefined as T;
-    try {
-      return await response.json() as T;
-    } catch {
-      throw new Error('El servicio no devolvió una respuesta JSON válida.');
-    }
+    return await consume(response);
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function parseJson<T>(response: Response): Promise<T> {
+  if (!response.ok) throw new HttpError(response.status);
+  if (response.status === 204) return undefined as T;
+  try {
+    return await response.json() as T;
+  } catch {
+    throw new Error('El servicio no devolvió una respuesta JSON válida.');
+  }
+}
+
+function json<T>(origin: string, path: string, method: 'GET' | 'POST' | 'DELETE', headers?: Record<string, string>, body?: object) {
+  return request(origin, path, method, parseJson<T>, { headers, body });
+}
+
+type PiHoleAuth = { session?: { sid?: string | null; valid?: boolean } };
+
+async function probePiHoleHttp(origin: string, hasPassword: boolean) {
+  return request(origin, '/api/auth', 'GET', async response => {
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('Location');
+      const target = location ? new URL(location, origin + '/api/auth') : undefined;
+      if (target?.protocol !== 'https:' || target.hostname !== new URL(origin).hostname
+        || target.username || target.password) {
+        throw new Error('Pi-hole redirige a otra dirección. Introduce la URL HTTPS final en la conexión.');
+      }
+      return { origin: target.origin };
+    }
+    if (response.status === 0) throw new Error('Introduce la dirección HTTPS de Pi-hole si el servidor redirige HTTP.');
+    if (hasPassword && (response.ok || response.status === 401 || response.status === 403)) return { origin };
+    return { origin, auth: await parseJson<PiHoleAuth>(response) };
+  }, { probe: true });
 }
 
 type DomainRule = { domain: string; type: 'allow' | 'deny'; enabled: boolean; readonly?: boolean };
@@ -102,26 +137,30 @@ type PiHoleStats = { queries?: { total?: number; blocked?: number }; gravity?: {
 type Blocking = { blocking?: 'enabled' | 'disabled' | 'failed' | 'unknown'; timer?: number | null };
 type DomainReply = { domains?: (DomainRule & { kind?: string })[] };
 
-async function withPiHole<T>(profile: Profile, operation: (headers: Record<string, string>) => Promise<T>) {
-  const auth = await json<{ session?: { sid?: string | null; valid?: boolean } }>(
-    profile.host, '/api/auth', profile.secret ? 'POST' : 'GET', undefined,
+async function withPiHole<T>(profile: Profile, operation: (origin: string, headers: Record<string, string>) => Promise<T>) {
+  const endpoint = /^http:\/\//i.test(profile.host)
+    ? await probePiHoleHttp(profile.host, Boolean(profile.secret))
+    : { origin: profile.host };
+  const { origin } = endpoint;
+  const auth = endpoint.auth ?? await json<PiHoleAuth>(
+    origin, '/api/auth', profile.secret ? 'POST' : 'GET', undefined,
     profile.secret ? { password: profile.secret } : undefined,
   );
   if (!auth?.session?.valid) throw new Error('Pi-hole v6 no aceptó la sesión. Para 2FA utiliza una contraseña de aplicación.');
   const sid = auth.session.sid;
   const headers: Record<string, string> = sid ? { 'X-FTL-SID': sid } : {};
   try {
-    return await operation(headers);
+    return await operation(origin, headers);
   } finally {
-    if (sid) await json(profile.host, '/api/auth', 'DELETE', headers).catch(() => {});
+    if (sid) await json(origin, '/api/auth', 'DELETE', headers).catch(() => {});
   }
 }
 
-async function piHoleSnapshot(profile: Profile, headers: Record<string, string>) {
+async function piHoleSnapshot(origin: string, headers: Record<string, string>) {
   const [stats, blocking, domains] = await Promise.all([
-    json<PiHoleStats>(profile.host, '/api/stats/summary', 'GET', headers),
-    json<Blocking>(profile.host, '/api/dns/blocking', 'GET', headers),
-    json<DomainReply>(profile.host, '/api/domains', 'GET', headers),
+    json<PiHoleStats>(origin, '/api/stats/summary', 'GET', headers),
+    json<Blocking>(origin, '/api/dns/blocking', 'GET', headers),
+    json<DomainReply>(origin, '/api/domains', 'GET', headers),
   ]);
   if (!stats?.queries || !blocking?.blocking || !Array.isArray(domains?.domains)) {
     throw new Error('La versión de Pi-hole no devolvió los datos esperados.');
@@ -130,18 +169,18 @@ async function piHoleSnapshot(profile: Profile, headers: Record<string, string>)
     rule?.kind === 'exact' && typeof rule?.domain === 'string' && ['allow', 'deny'].includes(rule.type)) };
 }
 
-export const readPiHole = (profile: Profile) => withPiHole(profile, headers => piHoleSnapshot(profile, headers));
+export const readPiHole = (profile: Profile) => withPiHole(profile, piHoleSnapshot);
 
 export type PiHoleActivity = 'domains' | 'blocked' | 'clients';
 
 export function readPiHoleActivity(profile: Profile, activity: PiHoleActivity) {
-  return withPiHole(profile, async headers => {
+  return withPiHole(profile, async (origin, headers) => {
     const path = '/api/stats/top_' + (activity === 'clients' ? 'clients' : 'domains')
       + '?count=10&blocked=' + (activity === 'blocked');
     const reply = await json<{
       clients?: { ip: string; name?: string | null; count: number }[];
       domains?: { domain: string; count: number }[];
-    }>(profile.host, path, 'GET', headers);
+    }>(origin, path, 'GET', headers);
     const rows = activity === 'clients' ? reply?.clients : reply?.domains;
     if (!Array.isArray(rows)) throw new Error('Pi-hole no devolvió la actividad solicitada.');
     return rows.flatMap(row => {
@@ -155,8 +194,8 @@ export function readPiHoleActivity(profile: Profile, activity: PiHoleActivity) {
 }
 
 export function changeBlocking(profile: Profile, enabled: boolean, seconds = 300) {
-  return withPiHole(profile, headers => json<Blocking>(
-    profile.host, '/api/dns/blocking', 'POST', headers, { blocking: enabled, timer: enabled ? null : seconds },
+  return withPiHole(profile, (origin, headers) => json<Blocking>(
+    origin, '/api/dns/blocking', 'POST', headers, { blocking: enabled, timer: enabled ? null : seconds },
   ));
 }
 
@@ -165,10 +204,10 @@ export function editDomain(profile: Profile, type: DomainRule['type'], value: st
   if (domain.length > 253 || !/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(domain)) {
     throw new Error('Introduce un dominio válido, como ejemplo.com.');
   }
-  return withPiHole(profile, async headers => {
+  return withPiHole(profile, async (origin, headers) => {
     const path = '/api/domains/' + type + '/exact';
-    if (remove) await json(profile.host, path + '/' + encodeURIComponent(domain), 'DELETE', headers);
-    else await json(profile.host, path, 'POST', headers, { domain, comment: 'Nexo', enabled: true });
+    if (remove) await json(origin, path + '/' + encodeURIComponent(domain), 'DELETE', headers);
+    else await json(origin, path, 'POST', headers, { domain, comment: 'Nexo', enabled: true });
   });
 }
 

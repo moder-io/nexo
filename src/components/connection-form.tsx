@@ -1,9 +1,7 @@
-import Constants from 'expo-constants';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { Personalization } from '../components/personalization';
-import { Field } from '../components/field';
-import { Button, Confirm, Feedback, Icon, PageHeader, Screen, Section, usePanel, type PendingAction } from '../components/panel';
+import { Field } from './field';
+import { Button, Confirm, Feedback, Section, usePanel, type PendingAction } from './panel';
 import { useIntegrations } from '../lib/integrations';
 import { nativeNetwork } from '../lib/native-network';
 import { serviceNames, validateProfile, type Profile, type Service } from '../lib/network-api';
@@ -16,14 +14,15 @@ const descriptions: Record<Service, string> = {
   ssh: 'La primera conexión te pedirá que verifiques la huella del servidor.',
 };
 
-function Form({ service, profile, sshId, onDone }: {
-  service: Service; profile?: Profile; sshId?: string; onDone?: () => void;
+export function ConnectionForm({ service, profile, sshId, onDone, onSaved, startEditing }: {
+  service: Service; profile?: Profile; sshId?: string; onDone?: () => void; onSaved?: () => void; startEditing?: boolean;
 }) {
   const { ui } = usePanel();
   const { save, remove } = useIntegrations();
   const task = useServiceTask();
-  const [editing, setEditing] = useState(Boolean(onDone));
+  const [editing, setEditing] = useState(Boolean(startEditing));
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [saved, setSaved] = useState(false);
   const [privateKey, setPrivateKey] = useState(profile?.secret.startsWith('-----BEGIN ') ?? false);
   const [input, setInput] = useState<Profile>(profile ?? { host: '', secret: '' });
   const http = service === 'pihole' || service === 'wireguard';
@@ -46,6 +45,8 @@ function Form({ service, profile, sshId, onDone }: {
     if (service !== 'ssh' || (sameEndpoint && profile?.fingerprint)) {
       await save(service, { ...candidate, fingerprint: profile?.fingerprint }, sshId);
       setEditing(false);
+      setSaved(true);
+      onSaved?.();
       return;
     }
     if (!nativeNetwork) return;
@@ -58,7 +59,8 @@ function Form({ service, profile, sshId, onDone }: {
       execute: () => void task.run(async () => {
         await save(service, { ...candidate, fingerprint }, sshId);
         setEditing(false);
-        onDone?.();
+        setSaved(true);
+        onSaved?.();
       }),
     });
   }
@@ -71,6 +73,7 @@ function Form({ service, profile, sshId, onDone }: {
         ? profile.user + ' · ' + profile.host + ':' + profile.port
         : descriptions[service]}</Text>
       <Feedback text={task.error} error />
+      <Feedback text={saved && !editing && profile ? "Conexión comprobada y guardada." : ""} />
       {!supported ? <Text style={ui.muted}>Disponible en la compilación nativa de Android.</Text> : null}
       {supported && !editing ? (
         <Button secondary onPress={() => {
@@ -84,6 +87,11 @@ function Form({ service, profile, sshId, onDone }: {
           {service === 'ssh' ? <Field label="Nombre (opcional)" {...fields('name')} maxLength={60} placeholder="Raspberry" /> : null}
           <Field label={service === 'pihole' ? 'Dirección HTTP o HTTPS' : http ? 'Dirección HTTPS' : 'Servidor o IP'} {...fields('host')}
             placeholder={http ? 'https://servidor.example.com' : '192.168.1.10'} keyboardType="url" />
+          {service === 'pihole' ? (
+            <Text style={ui.muted}>{/^http:\/\//i.test(input.host.trim())
+              ? 'HTTP envía la contraseña y la sesión sin cifrar. Usa esta opción en una red de confianza.'
+              : 'Usa HTTPS si tu servidor tiene un certificado de confianza.'}</Text>
+          ) : null}
           {!http ? <>
             <Field label="Puerto" {...fields('port')} keyboardType="number-pad" placeholder={service === 'ssh' ? '22' : '445'} />
             <Field label="Usuario" {...fields('user')} />
@@ -111,43 +119,5 @@ function Form({ service, profile, sshId, onDone }: {
       })}>Quitar conexión</Button> : null}
       <Confirm pending={pending} onClose={() => setPending(null)} />
     </View>
-  );
-}
-
-export default function Ajustes() {
-  const { ui } = usePanel();
-  const { canConfigure, ready, loadError, profiles, sshServers } = useIntegrations();
-  const [addingSsh, setAddingSsh] = useState(false);
-  return (
-    <Screen>
-      <PageHeader title="Ajustes" icon="tune-variant" />
-      <Personalization />
-      <Section title="Conexiones" />
-      <Feedback text={loadError} error />
-      {!canConfigure ? (
-        <View style={ui.card}>
-          <Icon name="cellphone" />
-          <Text style={ui.rowTitle}>Vista de navegador</Text>
-          <Text style={ui.muted}>Abre Nexo en el móvil para guardar y probar tus propias conexiones.</Text>
-        </View>
-      ) : ready ? (
-        <>
-          <Section title="Servidores SSH" detail={String(sshServers.length)} />
-          {sshServers.map(({ id, profile }) => <Form key={id} service="ssh" profile={profile} sshId={id} />)}
-          {nativeNetwork ? addingSsh
-            ? <Form service="ssh" onDone={() => setAddingSsh(false)} />
-            : <Button onPress={() => setAddingSsh(true)}>Añadir servidor SSH</Button>
-            : <Text style={ui.muted}>SSH está disponible en la compilación nativa de Android.</Text>}
-          <Section title="Red y archivos" />
-          {(['pihole', 'wireguard', 'samba'] as const).map(service => (
-            <Form key={service} service={service} profile={profiles[service]} />
-          ))}
-        </>
-      ) : <Text style={ui.muted}>Cargando conexiones…</Text>}
-      <View style={ui.card}>
-        <Section title="Acerca de Nexo" detail={Constants.expoConfig?.version} />
-        <Text style={ui.muted}>Panel para gestionar servidores, red y archivos.</Text>
-      </View>
-    </Screen>
   );
 }

@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type ColorValue } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { usePreferences, type Palette } from '../lib/preferences';
@@ -15,13 +15,15 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
 export function Screen({ children }: { children: ReactNode }) {
   const { ui } = usePanel();
   return (
-    <SafeAreaView style={ui.screen} edges={['top']}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={ui.scroll}>
-        {children}
-      </ScrollView>
-    </SafeAreaView>
+    <KeyboardAvoidingView style={ui.screen} behavior={Platform.OS === 'android' ? 'padding' : undefined}>
+      <SafeAreaView style={ui.screen} edges={['top']}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={ui.scroll}>
+          {children}
+        </ScrollView>
+      </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 

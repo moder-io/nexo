@@ -3,6 +3,7 @@ export async function refreshAfterChange<T>(
   read: () => Promise<T>,
   show: (snapshot: T) => void,
   invalidate: () => void,
+  onRefreshFailure?: () => void,
 ) {
   await change();
   invalidate();
@@ -10,6 +11,10 @@ export async function refreshAfterChange<T>(
   try {
     snapshot = await read();
   } catch {
+    if (onRefreshFailure) {
+      onRefreshFailure();
+      return;
+    }
     throw new Error('El servidor confirmó el cambio. Vuelve a consultar para ver el estado actualizado.');
   }
   show(snapshot);

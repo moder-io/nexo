@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { Field } from '../components/field';
-import { Button, Confirm, Feedback, Metric, PageHeader, Screen, Section, usePanel, type PendingAction } from '../components/panel';
-import { useIntegrations } from '../lib/integrations';
-import { changeBlocking, editDomain, formatBytes, readPiHole, readPiHoleActivity, readWireGuard, togglePeer, type Peer, type PiHoleActivity, type Profile } from '../lib/network-api';
-import { refreshAfterChange } from '../lib/refresh-after-change';
-import { useServiceTask } from '../lib/service-task';
+import { Field } from '../../components/field';
+import { Button, Confirm, Feedback, Metric, PageHeader, Screen, Section, usePanel, type PendingAction } from '../../components/panel';
+import { connectionStatus, useIntegrations } from '../../lib/integrations';
+import { changeBlocking, editDomain, formatBytes, readPiHole, readPiHoleActivity, readWireGuard, togglePeer, type Peer, type PiHoleActivity, type Profile } from '../../lib/network-api';
+import { refreshAfterChange } from '../../lib/refresh-after-change';
+import { useServiceTask } from '../../lib/service-task';
 
 const durations = [5, 15, 30, 60];
 const activities: { id: PiHoleActivity; title: string }[] = [
@@ -18,7 +18,7 @@ const number = (value: number) => value.toLocaleString('es-ES');
 
 function PiHolePanel({ profile }: { profile: Profile }) {
   const { ui } = usePanel();
-  const task = useServiceTask();
+  const { busy, error, run } = useServiceTask();
   const [data, setData] = useState<Awaited<ReturnType<typeof readPiHole>> | null>(null);
   const [domain, setDomain] = useState('');
   const [limit, setLimit] = useState(20);
@@ -29,13 +29,26 @@ function PiHolePanel({ profile }: { profile: Profile }) {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const status = data?.blocking.blocking;
   const timer = data?.blocking.timer;
+  const { checks, recordCheck } = useIntegrations();
+  const read = useCallback(async () => {
+    try {
+      const result = await readPiHole(profile);
+      recordCheck('pihole', profile, true);
+      return result;
+    } catch (failure) {
+      recordCheck('pihole', profile, false);
+      throw failure;
+    }
+  }, [profile, recordCheck]);
+  const refresh = useCallback(async () => setData(await read()), [read]);
+  useEffect(() => { void run(refresh); }, [refresh, run]);
   const apply = (change: () => Promise<unknown>, onApplied?: () => void) =>
-    refreshAfterChange(change, () => readPiHole(profile), setData, () => {
+    refreshAfterChange(change, read, setData, () => {
       setData(null);
       onApplied?.();
     });
   const edit = (type: 'allow' | 'deny', name = domain, remove = false) => {
-    void task.run(() => apply(() => editDomain(profile, type, name, remove), () => {
+    void run(() => apply(() => editDomain(profile, type, name, remove), () => {
       if (!remove) setDomain('');
     }));
   };
@@ -43,9 +56,10 @@ function PiHolePanel({ profile }: { profile: Profile }) {
   return (
     <View style={ui.card}>
       <Section title="Pi-hole" />
-      <Feedback text={task.error} error />
-      <Button secondary disabled={task.busy} onPress={() => void task.run(async () => setData(await readPiHole(profile)))}>
-        {task.busy ? 'Consultando Pi-hole…' : 'Consultar Pi-hole'}
+      <Text style={ui.muted}>{connectionStatus(checks.pihole?.profile === profile ? checks.pihole : undefined)}</Text>
+      <Feedback text={error} error />
+      <Button secondary disabled={busy} onPress={() => void run(refresh)}>
+        {busy ? 'Consultando Pi-hole…' : 'Actualizar Pi-hole'}
       </Button>
       {data ? (
         <>
@@ -63,24 +77,24 @@ function PiHolePanel({ profile }: { profile: Profile }) {
               <Text style={ui.rowTitle}>Duración de la pausa</Text>
               <View style={ui.metrics}>
                 {durations.map(duration => (
-                  <Button key={duration} secondary={minutes !== duration} disabled={task.busy}
+                  <Button key={duration} secondary={minutes !== duration} disabled={busy}
                     onPress={() => setMinutes(duration)}>{duration + ' min'}</Button>
                 ))}
               </View>
-              <Button secondary disabled={task.busy} onPress={() => setPending({
+              <Button secondary disabled={busy} onPress={() => setPending({
                 title: 'Pausar bloqueo durante ' + minutes + ' min',
                 detail: 'Pi-hole suspenderá el filtrado DNS hasta que venza el temporizador.',
-                execute: () => void task.run(() => apply(() => changeBlocking(profile, false, minutes * 60))),
+                execute: () => void run(() => apply(() => changeBlocking(profile, false, minutes * 60))),
               })}>Pausar bloqueo</Button>
             </>
           ) : status === 'disabled' ? (
-            <Button disabled={task.busy} onPress={() => void task.run(() => apply(() => changeBlocking(profile, true)))}>Reactivar bloqueo</Button>
+            <Button disabled={busy} onPress={() => void run(() => apply(() => changeBlocking(profile, true)))}>Reactivar bloqueo</Button>
           ) : null}
           <Section title="Actividad DNS" />
           <View style={ui.metrics}>
             {activities.map(({ id, title }) => (
-              <Button key={id} secondary={activity?.kind !== id} disabled={task.busy}
-                onPress={() => void task.run(async () => setActivity({ kind: id, rows: await readPiHoleActivity(profile, id) }))}>{title}</Button>
+              <Button key={id} secondary={activity?.kind !== id} disabled={busy}
+                onPress={() => void run(async () => setActivity({ kind: id, rows: await readPiHoleActivity(profile, id) }))}>{title}</Button>
             ))}
           </View>
           {activity?.rows.map(row => (
@@ -91,9 +105,9 @@ function PiHolePanel({ profile }: { profile: Profile }) {
           ))}
           {activity && !activity.rows.length ? <Text style={ui.muted}>Sin resultados para esta consulta.</Text> : null}
           <Section title="Dominios exactos" detail={String(data.domains.length)} />
-          <Field label="Dominio" value={domain} onChangeText={setDomain} placeholder="ejemplo.com" editable={!task.busy} />
-          <Button secondary disabled={task.busy || !domain.trim()} onPress={() => edit('allow')}>Permitir dominio</Button>
-          <Button secondary disabled={task.busy || !domain.trim()} onPress={() => edit('deny')}>Bloquear dominio</Button>
+          <Field label="Dominio" value={domain} onChangeText={setDomain} placeholder="ejemplo.com" editable={!busy} />
+          <Button secondary disabled={busy || !domain.trim()} onPress={() => edit('allow')}>Permitir dominio</Button>
+          <Button secondary disabled={busy || !domain.trim()} onPress={() => edit('deny')}>Bloquear dominio</Button>
           {data.domains.slice(0, limit).map(rule => (
             <View key={rule.type + ':' + rule.domain} style={ui.row}>
               <View style={ui.rowBody}>
@@ -101,7 +115,7 @@ function PiHolePanel({ profile }: { profile: Profile }) {
                 <Text style={ui.muted}>{rule.type === 'allow' ? 'Permitido' : 'Bloqueado'}{rule.enabled === false ? ' · desactivado' : ''}</Text>
               </View>
               {rule.readonly ? null : (
-                <Button secondary disabled={task.busy} onPress={() => setPending({
+                <Button secondary disabled={busy} onPress={() => setPending({
                   title: 'Quitar regla',
                   detail: rule.domain,
                   execute: () => edit(rule.type, rule.domain, true),
@@ -121,7 +135,7 @@ const peerFilters = ['Todos', 'Recientes', 'Pausados'] as const;
 
 function WireGuardPanel({ profile }: { profile: Profile }) {
   const { ui } = usePanel();
-  const task = useServiceTask();
+  const { busy, error, run } = useServiceTask();
   const [snapshot, setSnapshot] = useState<{ data: Awaited<ReturnType<typeof readWireGuard>>; time: number }>();
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [filter, setFilter] = useState<typeof peerFilters[number]>('Todos');
@@ -137,19 +151,28 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
   const received = peers.reduce((total, peer) => total + peer.receivedBytes, 0);
   const sent = peers.reduce((total, peer) => total + peer.sentBytes, 0);
 
-  const read = () => readWireGuard(profile);
-  const show = (data: Awaited<ReturnType<typeof read>>) => setSnapshot({ data, time: Date.now() });
-
-  async function refresh() {
-    show(await read());
-  }
+  const { checks, recordCheck } = useIntegrations();
+  const read = useCallback(async () => {
+    try {
+      const result = await readWireGuard(profile);
+      recordCheck('wireguard', profile, true);
+      return result;
+    } catch (failure) {
+      recordCheck('wireguard', profile, false);
+      throw failure;
+    }
+  }, [profile, recordCheck]);
+  const show = useCallback((data: Awaited<ReturnType<typeof read>>) => setSnapshot({ data, time: Date.now() }), []);
+  const refresh = useCallback(async () => show(await read()), [read, show]);
+  useEffect(() => { void run(refresh); }, [refresh, run]);
 
   return (
     <View style={ui.card}>
       <Section title="WireGuard" detail={snapshot?.data.interface} />
-      <Feedback text={task.error} error />
-      <Button secondary disabled={task.busy} onPress={() => void task.run(() => refresh())}>
-        {task.busy ? 'Consultando WireGuard…' : 'Consultar WireGuard'}
+      <Text style={ui.muted}>{connectionStatus(checks.wireguard?.profile === profile ? checks.wireguard : undefined)}</Text>
+      <Feedback text={error} error />
+      <Button secondary disabled={busy} onPress={() => void run(refresh)}>
+        {busy ? 'Consultando WireGuard…' : 'Actualizar WireGuard'}
       </Button>
       {snapshot ? (
         <>
@@ -186,10 +209,10 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
           </Text>
           <Text style={ui.muted}>{'Recibido ' + formatBytes(peer.receivedBytes) + ' · Enviado ' + formatBytes(peer.sentBytes)}</Text>
           {peer.paused || peer.allowedIps.length ? (
-            <Button secondary disabled={task.busy} onPress={() => setPending({
+            <Button secondary disabled={busy} onPress={() => setPending({
               title: peer.paused ? 'Reanudar tráfico' : 'Pausar tráfico',
               detail: peer.paused ? 'Se restaurarán las redes de este cliente.' : 'Si usas este túnel para acceder a la Raspberry, podrías perder el acceso desde el móvil.',
-              execute: () => void task.run(() => refreshAfterChange(() => togglePeer(profile, peer), read, show, () => setSnapshot(undefined))),
+              execute: () => void run(() => refreshAfterChange(() => togglePeer(profile, peer), read, show, () => setSnapshot(undefined))),
             })}>{peer.paused ? 'Reanudar tráfico' : 'Pausar tráfico'}</Button>
           ) : null}
         </View>
@@ -203,7 +226,7 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
 export default function Red() {
   const { ui } = usePanel();
   const router = useRouter();
-  const { profiles } = useIntegrations();
+  const { profiles, ready } = useIntegrations();
   return (
     <Screen>
       <PageHeader title="Red" icon="lan" />
@@ -211,14 +234,14 @@ export default function Red() {
         <View style={ui.card}>
           <Section title="Pi-hole" />
           <Text style={ui.muted}>Consulta el filtrado DNS y gestiona los dominios permitidos y bloqueados.</Text>
-          <Button secondary onPress={() => router.push('/ajustes')}>Configurar Pi-hole</Button>
+          <Button secondary disabled={!ready} onPress={() => router.push({ pathname: '/conexion', params: { service: 'pihole' } })}>Configurar Pi-hole</Button>
         </View>
       )}
       {profiles.wireguard ? <WireGuardPanel key={profiles.wireguard.host} profile={profiles.wireguard} /> : (
         <View style={ui.card}>
           <Section title="WireGuard" />
           <Text style={ui.muted}>Consulta clientes, tráfico y último contacto de tu túnel.</Text>
-          <Button secondary onPress={() => router.push('/ajustes')}>Configurar WireGuard</Button>
+          <Button secondary disabled={!ready} onPress={() => router.push({ pathname: '/conexion', params: { service: 'wireguard' } })}>Configurar WireGuard</Button>
         </View>
       )}
     </Screen>

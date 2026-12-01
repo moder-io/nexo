@@ -1,5 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { readPiHole, readWireGuard, serviceNames, validateProfile, type Profile, type Service } from './network-api';
 import { nativeNetwork } from './native-network';
@@ -11,8 +11,21 @@ type SavedSsh = { id: string; profile: Profile };
 const services = (Object.keys(serviceNames) as Service[]).filter((service): service is StandardService => service !== 'ssh');
 const canConfigure = Platform.OS !== 'web';
 
+type Check = { profile: Profile; time: number; ok: boolean };
+
+export function connectionStatus(check?: Check) {
+  if (!check) return 'Sin comprobar';
+  const time = new Intl.DateTimeFormat('es-ES', { dateStyle: 'short', timeStyle: 'short' }).format(check.time);
+  return check.ok ? 'Última comprobación: ' + time : 'Falló la última comprobación: ' + time;
+}
+
 function useIntegrationState() {
   const [profiles, setProfiles] = useState<Partial<Record<StandardService, Profile>>>({});
+  const [checks, setChecks] = useState<Partial<Record<StandardService, Check>>>({});
+  const recordCheck = useCallback((service: StandardService, profile: Profile, ok: boolean) => {
+    const time = Date.now();
+    setChecks(previous => ({ ...previous, [service]: { profile, ok, time } }));
+  }, []);
   const [sshServers, setSshServers] = useState<SavedSsh[]>([]);
   const [ready, setReady] = useState(!canConfigure);
   const [loadError, setLoadError] = useState('');
@@ -84,6 +97,7 @@ function useIntegrationState() {
       }
       await SecureStore.setItemAsync(storageKey(service), JSON.stringify(profile));
       setProfiles(previous => ({ ...previous, [service]: profile }));
+      recordCheck(service, profile, true);
     } finally {
       locked.current = false;
     }
@@ -108,7 +122,7 @@ function useIntegrationState() {
     }
   }
 
-  return { profiles, sshServers, ready, loadError, canConfigure, save, remove };
+  return { profiles, sshServers, ready, loadError, canConfigure, save, remove, checks, recordCheck };
 }
 
 const Integrations = createContext<ReturnType<typeof useIntegrationState> | null>(null);
