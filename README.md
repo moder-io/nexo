@@ -4,6 +4,8 @@ Panel móvil para administrar servidores y servicios de tu red. Nexo reúne SSH,
 
 [![Android build](https://github.com/moder-io/nexo/actions/workflows/android-release.yml/badge.svg?branch=main)](https://github.com/moder-io/nexo/actions/workflows/android-release.yml)
 
+[APK firmado](https://github.com/moder-io/nexo/releases/latest) · [Configurar servicios](docs/integraciones.md) · [Nexo PC para Fedora](https://github.com/moder-io/nexo-pc)
+
 ## Funciones
 
 | Integración | Qué puedes hacer |
@@ -37,7 +39,20 @@ npm run android
 | Web | Vista de desarrollo de la interfaz con `npm run web`. |
 | iOS | Vista de desarrollo con `npm run ios`. Las integraciones HTTP quedan pendientes de validación. |
 
-El código de la app está en `src/`, el módulo nativo de Android en `modules/nexo-network/` y el servicio de WireGuard en `raspberry/`.
+## Arquitectura
+
+```mermaid
+flowchart LR
+    A["App · Expo y React Native"] --> B["Módulo Kotlin · Android"]
+    B --> C["Servidores SSH y Samba"]
+    A --> D["API de Pi-hole v6"]
+    A --> E["Servicio WireGuard · Raspberry Pi"]
+    A --> F["Almacenamiento seguro del dispositivo"]
+```
+
+- [`src/`](src/) contiene las pantallas de Expo Router, los perfiles y los clientes HTTP escritos en TypeScript.
+- [`modules/nexo-network/`](modules/nexo-network/) implementa las conexiones SSH y Samba en Android.
+- [`raspberry/`](raspberry/) contiene el servicio Python y la unidad systemd que usa la integración WireGuard. Nexo PC puede reutilizar la misma instancia.
 
 ## Pruebas
 
