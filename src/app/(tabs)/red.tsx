@@ -15,12 +15,19 @@ const activities: { id: PiHoleActivity; title: string }[] = [
   { id: 'clients', title: 'Clientes' },
 ];
 const number = (value: number) => value.toLocaleString('es-ES');
+const domainFilters = [
+  { id: 'all', label: 'Todos' },
+  { id: 'allow', label: 'Permitidos' },
+  { id: 'deny', label: 'Bloqueados' },
+] as const;
 
 function PiHolePanel({ profile }: { profile: Profile }) {
   const { ui } = usePanel();
   const { busy, error, run } = useServiceTask();
   const [data, setData] = useState<Awaited<ReturnType<typeof readPiHole>> | null>(null);
   const [domain, setDomain] = useState('');
+  const [domainSearch, setDomainSearch] = useState('');
+  const [domainFilter, setDomainFilter] = useState<typeof domainFilters[number]['id']>('all');
   const [limit, setLimit] = useState(20);
   const [minutes, setMinutes] = useState(5);
   const [activity, setActivity] = useState<{ kind: PiHoleActivity; rows: Awaited<ReturnType<typeof readPiHoleActivity>> }>();
@@ -29,6 +36,10 @@ function PiHolePanel({ profile }: { profile: Profile }) {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const status = data?.blocking.blocking;
   const timer = data?.blocking.timer;
+  const domainQuery = domainSearch.trim().toLowerCase();
+  const matchingDomains = data?.domains.filter(rule =>
+    (domainFilter === 'all' || rule.type === domainFilter)
+    && rule.domain.toLowerCase().includes(domainQuery)) ?? [];
   const { checks, recordCheck } = useIntegrations();
   const read = useCallback(async () => {
     try {
@@ -104,11 +115,27 @@ function PiHolePanel({ profile }: { profile: Profile }) {
             </View>
           ))}
           {activity && !activity.rows.length ? <Text style={ui.muted}>Sin resultados para esta consulta.</Text> : null}
-          <Section title="Dominios exactos" detail={String(data.domains.length)} />
+          <Section title="Dominios exactos" detail={matchingDomains.length === data.domains.length
+            ? String(data.domains.length) : matchingDomains.length + ' de ' + data.domains.length} />
           <Field label="Dominio" value={domain} onChangeText={setDomain} placeholder="ejemplo.com" editable={!busy} />
           <Button secondary disabled={busy || !domain.trim()} onPress={() => edit('allow')}>Permitir dominio</Button>
           <Button secondary disabled={busy || !domain.trim()} onPress={() => edit('deny')}>Bloquear dominio</Button>
-          {data.domains.slice(0, limit).map(rule => (
+          {data.domains.length > 0 ? (
+            <>
+              <Field label="Buscar reglas" value={domainSearch} placeholder="Nombre del dominio"
+                onChangeText={value => { setDomainSearch(value); setLimit(20); }} />
+              <View style={ui.metrics}>
+                {domainFilters.map(({ id, label }) => (
+                  <Button key={id} secondary={id !== domainFilter}
+                    onPress={() => { setDomainFilter(id); setLimit(20); }}>{label}</Button>
+                ))}
+              </View>
+            </>
+          ) : null}
+          {!matchingDomains.length ? (
+            <Text style={ui.muted}>{data.domains.length ? 'Ninguna regla coincide.' : 'No hay reglas de dominio.'}</Text>
+          ) : null}
+          {matchingDomains.slice(0, limit).map(rule => (
             <View key={rule.type + ':' + rule.domain} style={ui.row}>
               <View style={ui.rowBody}>
                 <Text selectable style={ui.rowTitle}>{rule.domain}</Text>
@@ -123,7 +150,7 @@ function PiHolePanel({ profile }: { profile: Profile }) {
               )}
             </View>
           ))}
-          {data.domains.length > limit ? <Button secondary onPress={() => setLimit(limit + 20)}>Mostrar más</Button> : null}
+          {matchingDomains.length > limit ? <Button secondary onPress={() => setLimit(value => value + 20)}>Mostrar más</Button> : null}
         </>
       ) : null}
       <Confirm pending={pending} onClose={() => setPending(null)} />
