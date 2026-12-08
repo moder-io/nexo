@@ -23,10 +23,25 @@
     terminal.loadAddon(fit);
     terminal.open(container);
     let follow = true;
+    let toolbarPaste = false;
 
     const input = data => send('input', { data });
 
-    terminal.onData(input);
+    // Android WebView also uses autocomplete to tell the IME to disable suggestions.
+    terminal.textarea.setAttribute('autocomplete', 'off');
+    terminal.textarea.setAttribute('enterkeyhint', 'enter');
+    terminal.textarea.addEventListener('beforeinput', event => {
+      if (event.isComposing || !event.cancelable) return;
+      // Some Android keyboards edit the textarea without sending a usable keydown.
+      if (event.inputType === 'deleteContentBackward') {
+        event.preventDefault();
+        input('\x7f');
+      } else if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph') {
+        event.preventDefault();
+        input('\r');
+      }
+    });
+    terminal.onData(data => send(toolbarPaste ? 'paste' : 'input', { data }));
     terminal.onResize(size => send('resize', size));
     terminal.onSelectionChange(() => send('selection', { active: terminal.hasSelection() }));
     new ResizeObserver(() => fit.fit()).observe(container);
@@ -55,7 +70,14 @@
         }
         send('copy', { data: lines.join('').trimEnd() });
       },
-      paste: text => terminal.paste(text),
+      paste(text) {
+        toolbarPaste = true;
+        try {
+          terminal.paste(text);
+        } finally {
+          toolbarPaste = false;
+        }
+      },
       key(key) {
         if (key === 'Tab') return input('\t');
         if (key === 'Esc') return input('\x1b');

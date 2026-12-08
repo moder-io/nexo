@@ -10,6 +10,8 @@ Usa una compilación de Nexo en un dispositivo o emulador que pueda llegar a ser
 4. Comprueba que el perfil sigue guardado y la terminal muestra `nexo-ssh-ok`. Usa Tab para completar un comando y la flecha ↑ para recuperar el anterior.
 5. Ejecuta `sleep 60` y páralo con **^C**. Repite con **Ctrl** seguido de **c**. Verifica selección, copiar, pegar, teclado y que la terminal se redimensiona al abrir o cerrar el teclado.
 6. Abre un programa interactivo disponible en el servidor, como `top`. Comprueba que la salida actualiza la pantalla y que Esc y las flechas se reciben. Vuelve a **Servidores** y abre de nuevo la conexión.
+7. Con el teclado en pantalla, escribe una palabra sin espacios y comprueba que el cursor avanza con cada letra. Prueba tildes, ñ, Intro y Retroceso. Repite con las teclas **↵** y **⌫** de la barra y comprueba que cada pulsación se aplica una sola vez.
+8. En un programa que capture texto sin ejecutarlo como comandos, pega más de 64 KiB con caracteres Unicode y comprueba su integridad. Sal de la sesión, pulsa **Reintentar** y verifica que se abre una terminal nueva.
 
 ## Samba
 

@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { SshTerminalProps } from './ssh-terminal';
@@ -16,16 +16,15 @@ const shortcuts = [
 ] as const;
 
 type Size = { cols: number; rows: number };
+type Session = { id: string; writes: Promise<void> };
 
 export function SshTerminal({ profile, transport, onClose }: SshTerminalProps) {
   const { prefs } = usePreferences();
   const web = useRef<WebView>(null);
   const size = useRef<Size>({ cols: 80, rows: 24 });
-  const session = useRef<string | null>(null);
-  const writes = useRef(Promise.resolve());
+  const session = useRef<Session | null>(null);
   const wakeReader = useRef<(() => void) | null>(null);
   const [ready, setReady] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const [documentKey, setDocumentKey] = useState(0);
   const [state, setState] = useState<'connecting' | 'connected' | 'closed'>('connecting');
   const [error, setError] = useState('');
@@ -41,6 +40,15 @@ export function SshTerminal({ profile, transport, onClose }: SshTerminalProps) {
   useEffect(() => {
     if (ready) inject('options', prefs.terminalFontSize, prefs.terminalAutoScroll);
   }, [inject, prefs.terminalAutoScroll, prefs.terminalFontSize, ready]);
+
+  useEffect(() => {
+    if (ready || state !== 'connecting') return;
+    const timer = setTimeout(() => {
+      setState('closed');
+      setError('La terminal tardó demasiado en cargar.');
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [documentKey, ready, state]);
 
   useEffect(() => {
     if (!ready) return;
@@ -81,15 +89,17 @@ export function SshTerminal({ profile, transport, onClose }: SshTerminalProps) {
     async function connect() {
       inject('reset');
       try {
-        id = await transport.sshOpen(profile, size.current.cols, size.current.rows);
+        const openingSize = size.current;
+        id = await transport.sshOpen(profile, openingSize.cols, openingSize.rows);
         if (!active) {
           await transport.sshClose(id);
           return;
         }
-        session.current = id;
-        const { cols, rows } = size.current;
-        await transport.sshResize(id, cols, rows);
-        if (!active) return;
+        session.current = { id, writes: Promise.resolve() };
+        if (size.current !== openingSize) {
+          const { cols, rows } = size.current;
+          void transport.sshResize(id, cols, rows).catch(() => {});
+        }
         const opened = id;
         wakeReader.current = () => {
           idle = 32;
@@ -113,28 +123,30 @@ export function SshTerminal({ profile, transport, onClose }: SshTerminalProps) {
       session.current = null;
       if (id) void transport.sshClose(id).catch(() => {});
     };
-  }, [attempt, inject, profile, ready, transport]);
+  }, [inject, profile, ready, transport]);
 
   function toggleControl(active: boolean) {
     pendingControl.current = active;
     setControl(active);
   }
 
-  function send(data: string) {
-    const id = session.current;
-    if (!id || !data || data.length > 65536) return;
+  function send(data: string, paste = false) {
+    const current = session.current;
+    if (!current || !data) return;
     if (pendingControl.current) {
       toggleControl(false);
-      if (/^[a-z@\[\\\]\^_? ]$/i.test(data)) {
+      if (!paste && /^[a-z@\[\\\]\^_? ]$/i.test(data)) {
         data = data === '?' ? '\x7f' : String.fromCharCode(data.toUpperCase().charCodeAt(0) & 31);
       }
     }
-    writes.current = writes.current.then(async () => {
-      if (session.current !== id) return;
-      await transport.sshWrite(id, data);
-      if (session.current === id) wakeReader.current?.();
+    current.writes = current.writes.then(async () => {
+      for (const [chunk] of data.matchAll(/[\s\S]{1,8192}/gu)) {
+        if (session.current !== current) return;
+        await transport.sshWrite(current.id, chunk);
+        if (session.current === current) wakeReader.current?.();
+      }
     }).catch(() => {
-      if (session.current === id) setError('No se pudo enviar la entrada al servidor.');
+      if (session.current === current) setError('No se pudo enviar toda la entrada al servidor.');
     });
   }
 
@@ -142,12 +154,15 @@ export function SshTerminal({ profile, transport, onClose }: SshTerminalProps) {
     try {
       const message = JSON.parse(event.nativeEvent.data);
       switch (message?.type) {
-        case 'ready': setReady(true); break;
+        case 'ready':
+          if (state === 'connecting') setReady(true);
+          break;
         case 'keyboard':
           if (session.current) void transport.sshShowKeyboard().catch(() => {});
           break;
         case 'input':
-          if (typeof message.data === 'string') send(message.data);
+        case 'paste':
+          if (typeof message.data === 'string') send(message.data, message.type === 'paste');
           break;
         case 'selection': setSelected(message.active === true); break;
         case 'copy':
@@ -160,9 +175,10 @@ export function SshTerminal({ profile, transport, onClose }: SshTerminalProps) {
         case 'resize': {
           const { cols, rows } = message;
           if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || cols > 500 || rows < 1 || rows > 300) return;
+          if (cols === size.current.cols && rows === size.current.rows) return;
           size.current = { cols, rows };
-          const id = session.current;
-          if (id) void transport.sshResize(id, cols, rows).catch(() => {});
+          const current = session.current;
+          if (current) void transport.sshResize(current.id, cols, rows).catch(() => {});
           break;
         }
       }
@@ -174,62 +190,67 @@ export function SshTerminal({ profile, transport, onClose }: SshTerminalProps) {
   const connected = state === 'connected';
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding">
-      <SafeAreaView style={styles.screen}>
-        <StatusBar style="light" />
-        <View style={styles.header}>
-          <Key label="‹" description="Volver a servidores y cerrar terminal" onPress={onClose} />
-          <View style={styles.identity}>
-            <Text style={styles.title} numberOfLines={1}>{profile.name || profile.host}</Text>
-            <Text style={styles.muted} numberOfLines={1}>{profile.user}@{profile.host}</Text>
-          </View>
-          <Text accessibilityLiveRegion="polite" style={connected ? styles.online : styles.muted}>
-            {connected ? 'Conectado' : state === 'connecting' ? 'Conectando…' : 'Desconectado'}
-          </Text>
-          {state === 'closed' ? (
-            <Key label="Reintentar" onPress={() => {
-              setError('');
-              toggleControl(false);
-              setState('connecting');
-              if (!ready) setDocumentKey(value => value + 1);
-              setAttempt(value => value + 1);
-            }} />
-          ) : null}
+    <SafeAreaView style={styles.screen}>
+      <StatusBar style="light" />
+      <View style={styles.header}>
+        <Key label="‹" description="Volver a servidores y cerrar terminal" onPress={onClose} />
+        <View style={styles.identity}>
+          <Text style={styles.title} numberOfLines={1}>{profile.name || profile.host}</Text>
+          <Text style={styles.muted} numberOfLines={1}>{profile.user}@{profile.host}</Text>
         </View>
-        {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-        <WebView key={documentKey} ref={web} source={source} onMessage={onMessage} style={styles.web}
-          originWhitelist={['*']} onShouldStartLoadWithRequest={request =>
-            request.url === 'about:blank' || request.url === source.baseUrl}
-          allowFileAccess={false} setSupportMultipleWindows={false} keyboardDisplayRequiresUserAction={false}
-          onError={() => { setReady(false); setState('closed'); setError('No se pudo cargar la terminal.'); }}
-          onRenderProcessGone={() => { setReady(false); setState('closed'); setError('La terminal se cerró. Vuelve a abrirla desde Servidores.'); }}
-        />
-        <View style={styles.toolbar}>
-          <Key label="⌨" description="Abrir teclado" onPress={() => {
-            web.current?.requestFocus();
-            inject('focus');
-          }} disabled={!connected} />
-          <Key label="Ctrl" active={control} disabled={!connected} onPress={() => toggleControl(!pendingControl.current)} />
-          <Key label="^C" description="Enviar Control C" disabled={!connected} onPress={() => {
+        <Text accessibilityLiveRegion="polite" style={connected ? styles.online : styles.muted}>
+          {connected ? 'Conectado' : state === 'connecting' ? 'Conectando…' : 'Desconectado'}
+        </Text>
+        {state === 'closed' ? (
+          <Key label="Reintentar" onPress={() => {
+            setError('');
             toggleControl(false);
-            send('\x03');
+            setSelected(false);
+            setReady(false);
+            setState('connecting');
+            setDocumentKey(value => value + 1);
           }} />
-          <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.keys}>
-            {shortcuts.map(([label, key, description]) => (
-              <Key key={key} label={label} description={description} disabled={!connected}
-                onPress={() => inject('key', key)} />
-            ))}
-            <Key label={selected ? "Copiar selección" : "Copiar pantalla"} disabled={!ready} onPress={() => inject('copy')} />
-            <Key label="Pegar" disabled={!connected} onPress={() => {
-              void Clipboard.getStringAsync().then(value => {
-                if (value) inject('paste', value);
-              }).catch(() => setError('No se pudo leer el portapapeles.'));
-            }} />
-          </ScrollView>
-        </View>
-      </SafeAreaView>
-    </KeyboardAvoidingView>
+        ) : null}
+      </View>
+      {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+      <WebView key={documentKey} ref={web} source={source} onMessage={onMessage} style={styles.web}
+        originWhitelist={['*']} onShouldStartLoadWithRequest={request =>
+          request.url === 'about:blank' || request.url === source.baseUrl}
+        allowFileAccess={false} setSupportMultipleWindows={false} keyboardDisplayRequiresUserAction={false}
+        onError={() => { setReady(false); setState('closed'); setError('No se pudo cargar la terminal.'); }}
+        onRenderProcessGone={() => { setReady(false); setState('closed'); setError('La terminal se cerró inesperadamente.'); }}
+      />
+      <View style={styles.toolbar}>
+        <Key label="⌨" description="Abrir teclado" onPress={() => {
+          web.current?.requestFocus();
+          inject('focus');
+        }} disabled={!connected} />
+        <Key label="Ctrl" active={control} disabled={!connected} onPress={() => toggleControl(!pendingControl.current)} />
+        <Key label="^C" description="Enviar Control C" disabled={!connected} onPress={() => {
+          toggleControl(false);
+          send('\x03');
+        }} />
+        <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.keys}>
+          <Key label="↵" description="Intro" disabled={!connected} onPress={() => send('\r')} />
+          <Key label="⌫" description="Retroceso" disabled={!connected} onPress={() => send('\x7f')} />
+          {shortcuts.map(([label, key, description]) => (
+            <Key key={key} label={label} description={description} disabled={!connected}
+              onPress={() => inject('key', key)} />
+          ))}
+          <Key label={selected ? "Copiar selección" : "Copiar pantalla"} disabled={!ready} onPress={() => inject('copy')} />
+          <Key label="Pegar" disabled={!connected} onPress={() => {
+            const current = session.current;
+            if (!current) return;
+            void Clipboard.getStringAsync().then(value => {
+              if (value && session.current === current) inject('paste', value);
+            }).catch(() => {
+              if (session.current === current) setError('No se pudo leer el portapapeles.');
+            });
+          }} />
+        </ScrollView>
+      </View>
+    </SafeAreaView>
   );
 }
 
