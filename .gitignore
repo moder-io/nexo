@@ -40,8 +40,10 @@ yarn-error.*
 /ios
 /android
 
-# Local agent instructions
+# EVO Repository Intelligence - Local agent files
 /AGENTS.md
+/.agents/
+/.agent-docs/
 
 # Python companion
 __pycache__/
