@@ -30,10 +30,17 @@
     // Android WebView also uses autocomplete to tell the IME to disable suggestions.
     terminal.textarea.setAttribute('autocomplete', 'off');
     terminal.textarea.setAttribute('enterkeyhint', 'enter');
+    // Let beforeinput handle IME edits outside composition. xterm's deferred
+    // textarea diff can interpret its own reset on Enter as a Backspace.
+    terminal.attachCustomKeyEventHandler(event =>
+      event.type !== 'keydown' || event.keyCode !== 229 || event.isComposing);
     terminal.textarea.addEventListener('beforeinput', event => {
       if (event.isComposing || !event.cancelable) return;
       // Some Android keyboards edit the textarea without sending a usable keydown.
-      if (event.inputType === 'deleteContentBackward') {
+      if (event.inputType === 'insertText' && event.data) {
+        event.preventDefault();
+        input(event.data);
+      } else if (event.inputType === 'deleteContentBackward') {
         event.preventDefault();
         input('\x7f');
       } else if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph') {

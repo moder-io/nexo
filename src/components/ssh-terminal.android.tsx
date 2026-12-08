@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { SshTerminalProps } from './ssh-terminal';
@@ -190,67 +190,69 @@ export function SshTerminal({ profile, transport, onClose }: SshTerminalProps) {
   const connected = state === 'connected';
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <StatusBar style="light" />
-      <View style={styles.header}>
-        <Key label="‹" description="Volver a servidores y cerrar terminal" onPress={onClose} />
-        <View style={styles.identity}>
-          <Text style={styles.title} numberOfLines={1}>{profile.name || profile.host}</Text>
-          <Text style={styles.muted} numberOfLines={1}>{profile.user}@{profile.host}</Text>
+    <KeyboardAvoidingView style={styles.screen} behavior="padding">
+      <SafeAreaView style={styles.screen}>
+        <StatusBar style="light" />
+        <View style={styles.header}>
+          <Key label="‹" description="Volver a servidores y cerrar terminal" onPress={onClose} />
+          <View style={styles.identity}>
+            <Text style={styles.title} numberOfLines={1}>{profile.name || profile.host}</Text>
+            <Text style={styles.muted} numberOfLines={1}>{profile.user}@{profile.host}</Text>
+          </View>
+          <Text accessibilityLiveRegion="polite" style={connected ? styles.online : styles.muted}>
+            {connected ? 'Conectado' : state === 'connecting' ? 'Conectando…' : 'Desconectado'}
+          </Text>
+          {state === 'closed' ? (
+            <Key label="Reintentar" onPress={() => {
+              setError('');
+              toggleControl(false);
+              setSelected(false);
+              setReady(false);
+              setState('connecting');
+              setDocumentKey(value => value + 1);
+            }} />
+          ) : null}
         </View>
-        <Text accessibilityLiveRegion="polite" style={connected ? styles.online : styles.muted}>
-          {connected ? 'Conectado' : state === 'connecting' ? 'Conectando…' : 'Desconectado'}
-        </Text>
-        {state === 'closed' ? (
-          <Key label="Reintentar" onPress={() => {
-            setError('');
+        {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+        <WebView key={documentKey} ref={web} source={source} onMessage={onMessage} style={styles.web}
+          originWhitelist={['*']} onShouldStartLoadWithRequest={request =>
+            request.url === 'about:blank' || request.url === source.baseUrl}
+          allowFileAccess={false} setSupportMultipleWindows={false} keyboardDisplayRequiresUserAction={false}
+          onError={() => { setReady(false); setState('closed'); setError('No se pudo cargar la terminal.'); }}
+          onRenderProcessGone={() => { setReady(false); setState('closed'); setError('La terminal se cerró inesperadamente.'); }}
+        />
+        <View style={styles.toolbar}>
+          <Key label="⌨" description="Abrir teclado" onPress={() => {
+            web.current?.requestFocus();
+            inject('focus');
+          }} disabled={!connected} />
+          <Key label="Ctrl" active={control} disabled={!connected} onPress={() => toggleControl(!pendingControl.current)} />
+          <Key label="^C" description="Enviar Control C" disabled={!connected} onPress={() => {
             toggleControl(false);
-            setSelected(false);
-            setReady(false);
-            setState('connecting');
-            setDocumentKey(value => value + 1);
+            send('\x03');
           }} />
-        ) : null}
-      </View>
-      {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-      <WebView key={documentKey} ref={web} source={source} onMessage={onMessage} style={styles.web}
-        originWhitelist={['*']} onShouldStartLoadWithRequest={request =>
-          request.url === 'about:blank' || request.url === source.baseUrl}
-        allowFileAccess={false} setSupportMultipleWindows={false} keyboardDisplayRequiresUserAction={false}
-        onError={() => { setReady(false); setState('closed'); setError('No se pudo cargar la terminal.'); }}
-        onRenderProcessGone={() => { setReady(false); setState('closed'); setError('La terminal se cerró inesperadamente.'); }}
-      />
-      <View style={styles.toolbar}>
-        <Key label="⌨" description="Abrir teclado" onPress={() => {
-          web.current?.requestFocus();
-          inject('focus');
-        }} disabled={!connected} />
-        <Key label="Ctrl" active={control} disabled={!connected} onPress={() => toggleControl(!pendingControl.current)} />
-        <Key label="^C" description="Enviar Control C" disabled={!connected} onPress={() => {
-          toggleControl(false);
-          send('\x03');
-        }} />
-        <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.keys}>
-          <Key label="↵" description="Intro" disabled={!connected} onPress={() => send('\r')} />
-          <Key label="⌫" description="Retroceso" disabled={!connected} onPress={() => send('\x7f')} />
-          {shortcuts.map(([label, key, description]) => (
-            <Key key={key} label={label} description={description} disabled={!connected}
-              onPress={() => inject('key', key)} />
-          ))}
-          <Key label={selected ? "Copiar selección" : "Copiar pantalla"} disabled={!ready} onPress={() => inject('copy')} />
-          <Key label="Pegar" disabled={!connected} onPress={() => {
-            const current = session.current;
-            if (!current) return;
-            void Clipboard.getStringAsync().then(value => {
-              if (value && session.current === current) inject('paste', value);
-            }).catch(() => {
-              if (session.current === current) setError('No se pudo leer el portapapeles.');
-            });
-          }} />
-        </ScrollView>
-      </View>
-    </SafeAreaView>
+          <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.keys}>
+            <Key label="↵" description="Intro" disabled={!connected} onPress={() => send('\r')} />
+            <Key label="⌫" description="Retroceso" disabled={!connected} onPress={() => send('\x7f')} />
+            {shortcuts.map(([label, key, description]) => (
+              <Key key={key} label={label} description={description} disabled={!connected}
+                onPress={() => inject('key', key)} />
+            ))}
+            <Key label={selected ? "Copiar selección" : "Copiar pantalla"} disabled={!ready} onPress={() => inject('copy')} />
+            <Key label="Pegar" disabled={!connected} onPress={() => {
+              const current = session.current;
+              if (!current) return;
+              void Clipboard.getStringAsync().then(value => {
+                if (value && session.current === current) inject('paste', value);
+              }).catch(() => {
+                if (session.current === current) setError('No se pudo leer el portapapeles.');
+              });
+            }} />
+          </ScrollView>
+        </View>
+      </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 

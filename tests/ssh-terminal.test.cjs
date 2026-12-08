@@ -7,6 +7,7 @@ function openTerminal() {
   const messages = [];
   const attributes = new Map();
   let beforeInput;
+  let onKey;
   let onData;
   const window = { ReactNativeWebView: { postMessage: value => messages.push(JSON.parse(value)) } };
   class Terminal {
@@ -23,6 +24,7 @@ function openTerminal() {
     open() {}
     onResize() {}
     onSelectionChange() {}
+    attachCustomKeyEventHandler(callback) { onKey = callback; }
     onData(callback) { onData = callback; }
     paste(data) { onData(data); }
   }
@@ -35,7 +37,7 @@ function openTerminal() {
     FitAddon: { FitAddon: class { fit() {} } },
     ResizeObserver: class { observe() {} },
   });
-  return { attributes, beforeInput, onData, messages, terminal: window.nexo };
+  return { attributes, beforeInput, onData, onKey, messages, terminal: window.nexo };
 }
 
 test('la terminal pide un teclado sin sugerencias y conserva la escritura normal', () => {
@@ -43,6 +45,17 @@ test('la terminal pide un teclado sin sugerencias y conserva la escritura normal
   assert.equal(attributes.get('autocomplete'), 'off');
   assert.equal(attributes.get('enterkeyhint'), 'enter');
   onData('ñ🙂');
+  assert.deepEqual(messages.at(-1), { type: 'input', data: 'ñ🙂' });
+});
+
+test('la entrada directa del IME se envía al escribir y las teclas físicas siguen en xterm', () => {
+  const { beforeInput, onKey, messages } = openTerminal();
+  assert.equal(onKey({ type: 'keydown', keyCode: 229, isComposing: false }), false);
+  assert.equal(onKey({ type: 'keydown', keyCode: 229, isComposing: true }), true);
+  assert.equal(onKey({ type: 'keydown', keyCode: 13, isComposing: false }), true);
+  let cancelled = 0;
+  beforeInput({ inputType: 'insertText', data: 'ñ🙂', cancelable: true, preventDefault: () => cancelled++ });
+  assert.equal(cancelled, 1);
   assert.deepEqual(messages.at(-1), { type: 'input', data: 'ñ🙂' });
 });
 
