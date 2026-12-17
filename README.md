@@ -56,6 +56,8 @@ flowchart LR
 
 ## Pruebas
 
+Tras instalar las dependencias, ejecuta `make check` con GNU Make para pasar en orden lint, el análisis de tipos y las pruebas de Node y Python.
+
 ```bash
 npm run lint
 npm run typecheck
