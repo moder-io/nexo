@@ -33,6 +33,8 @@ npm ci
 npm run android
 ```
 
+Mantén habilitados los scripts de instalación de npm. El paso `postinstall` adapta Metro, query-string, test-exclude y rimraf a las versiones corregidas de sus dependencias. Al actualizar Expo o React Native, revisa los ajustes de `scripts/compat-deps.cjs` y ejecuta `make check` y `npx expo export --platform web --platform android`.
+
 | Plataforma | Alcance |
 | --- | --- |
 | Android | Plataforma de distribución con las cuatro integraciones. SSH y Samba requieren la compilación nativa de Nexo. |
