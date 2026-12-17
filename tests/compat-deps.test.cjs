@@ -30,3 +30,19 @@ test('test-exclude y rimraf mantienen la selección de archivos por patrón', as
   await remove(path.join(dir, '*.js').split(path.sep).join('/'));
   assert.deepEqual(fs.readdirSync(dir), ['conservar.txt']);
 });
+
+test('Expo extrae la plantilla Android y conserva su suma de verificación', async (t) => {
+  const { createHash } = require('node:crypto');
+  const { extractNpmTarballAsync } = require('../node_modules/expo/node_modules/@expo/cli/build/src/utils/npm.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexo-template-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.resolve('node_modules/expo/template.tgz');
+  const digest = await extractNpmTarballAsync(fs.createReadStream(file), {
+    cwd: dir, name: 'Nexo', checksumAlgorithm: 'sha256',
+    filter: (entry) => entry.startsWith('package/android/'),
+  });
+  assert.equal(digest, createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
+  assert.ok(fs.existsSync(path.join(dir, 'android/.gitignore')));
+  assert.ok(fs.existsSync(path.join(dir, 'android/app/src/main/java/com/nexo/MainActivity.kt')));
+  assert.ok(!fs.existsSync(path.join(dir, 'ios')));
+});

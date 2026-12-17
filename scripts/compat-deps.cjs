@@ -30,3 +30,29 @@ adapt('test-exclude/index.js',
 adapt('rimraf/rimraf.js',
   'glob(p, options.glob, afterGlob)',
   'glob.glob(p, options.glob).then(paths => afterGlob(null, paths), afterGlob)');
+
+// tar 8 consume un iterable de bytes. Conservamos el hash del flujo original
+// y el cambio de nombres de la plantilla que realiza Expo.
+const npmUtils = 'expo/node_modules/@expo/cli/build/src/utils/npm.js';
+adapt(npmUtils, `    const transformStream = new (_stream()).PassThrough();
+    transformStream.on('data', (chunk)=>{
+        hash.update(chunk);
+    });
+    await pipeline(stream, transformStream, (0, _tar().extract)({
+        cwd,
+        filter,
+        onentry: (0, _createFileTransform.createEntryResolver)(name),
+        strip: strip ?? 1
+    }, fileList));`, `    async function* input() {
+        for await (const chunk of stream) {
+            hash.update(chunk);
+            yield chunk;
+        }
+    }
+    await (0, _tar().extract)({
+        input: input(),
+        cwd,
+        filter,
+        onEntry: (0, _createFileTransform.createEntryResolver)(name),
+        strip: strip ?? 1
+    }, fileList);`);
