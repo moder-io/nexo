@@ -11,6 +11,7 @@ import { nativeNetwork, type SmbEntry, type SmbProgress } from '../../lib/native
 import { formatBytes, type Profile } from '../../lib/network-api';
 import { usePreferences } from '../../lib/preferences';
 import { refreshAfterChange } from '../../lib/refresh-after-change';
+import { entryTypes, filterEntries, sortEntries, type EntryOrder, type EntryType } from '../../lib/smb-list';
 
 type Transfer = SmbProgress & { kind: 'Subiendo' | 'Descargando'; name: string };
 type Location = { path: string[]; entries: SmbEntry[] };
@@ -32,6 +33,8 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
   const { checks, recordCheck } = useIntegrations();
   const [location, setLocation] = useState<Location>();
   const [search, setSearch] = useState('');
+  const [type, setType] = useState<EntryType>('Todo');
+  const [order, setOrder] = useState<EntryOrder>('Nombre');
   const [folder, setFolder] = useState<string | null>(null);
   const [folderError, setFolderError] = useState('');
   const [notice, setNotice] = useState('');
@@ -85,10 +88,15 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
     void run(() => open([]), 'No se pudo abrir el recurso. Comprueba la red y los permisos de lectura.');
   }, [open, run]);
 
+  function clearFilters() {
+    setSearch('');
+    setType('Todo');
+  }
+
   function browse(target: string[]) {
     void run(async () => {
       await open(target);
-      setSearch('');
+      clearFilters();
       list.current?.scrollToOffset({ offset: 0, animated: false });
     }, 'No se pudo abrir la carpeta. Comprueba la conexión y los permisos.');
   }
@@ -151,11 +159,10 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
     }, 'No se pudo crear la carpeta.');
   }
 
-  const sorted = useMemo(() => [...(location?.entries ?? [])].sort((a, b) =>
-    (prefs.foldersFirst ? Number(b.directory) - Number(a.directory) : 0)
-    || a.name.localeCompare(b.name, 'es', { numeric: true })), [location, prefs.foldersFirst]);
-  const query = search.trim().toLocaleLowerCase();
-  const entries = query ? sorted.filter(entry => entry.name.toLocaleLowerCase().includes(query)) : sorted;
+  const sorted = useMemo(() => sortEntries(location?.entries ?? [], order, prefs.foldersFirst),
+    [location, order, prefs.foldersFirst]);
+  const { visible: entries, files, bytes } = useMemo(() => filterEntries(sorted, search, type), [sorted, search, type]);
+  const filtered = !!search.trim() || type !== 'Todo';
   const fraction = transfer && transfer.total > 0 ? Math.min(1, transfer.bytes / transfer.total) : undefined;
   const percent = fraction === undefined ? undefined : Math.round(fraction * 100);
 
@@ -211,14 +218,26 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
             ) : busy ? <ActivityIndicator accessibilityLabel="Operación Samba en curso" color={colors.lime} /> : null}
             {location ? <>
               <Field label="Buscar en esta carpeta" value={search} onChangeText={setSearch} placeholder="Nombre de archivo o carpeta" />
-              <Section title="Contenido" detail={query ? entries.length + ' de ' + sorted.length : String(entries.length)} />
+              <View style={styles.actions}>
+                {entryTypes.map(item => (
+                  <Button key={item} secondary={type !== item} onPress={() => setType(item)}>{item}</Button>
+                ))}
+              </View>
+              <View style={styles.actions}>
+                <Action label={'Orden: ' + (order === 'Nombre' ? 'A–Z' : 'Mayor tamaño primero')}
+                  icon={order === 'Nombre' ? 'sort-alphabetical-ascending' : 'sort-descending'}
+                  onPress={() => setOrder(order === 'Nombre' ? 'Tamaño' : 'Nombre')} />
+                {filtered ? <Action label="Limpiar filtros" icon="close" onPress={clearFilters} /> : null}
+              </View>
+              <Section title="Contenido" detail={filtered ? entries.length + ' de ' + sorted.length : String(entries.length)} />
+              {files > 0 ? <Text style={ui.muted}>{files} {files === 1 ? 'archivo' : 'archivos'} · {formatBytes(bytes)}</Text> : null}
             </> : null}
           </View>
         }
         ListEmptyComponent={location ? (
           <View style={[ui.card, styles.empty]}>
-            <Icon name={query ? 'magnify' : 'folder-open-outline'} size={32} />
-            <Text style={ui.rowTitle}>{query ? 'Sin coincidencias' : 'Carpeta vacía'}</Text>
+            <Icon name={sorted.length ? 'magnify' : 'folder-open-outline'} size={32} />
+            <Text style={ui.rowTitle}>{sorted.length ? 'Sin coincidencias' : 'Carpeta vacía'}</Text>
           </View>
         ) : null}
         renderItem={({ item }) => (

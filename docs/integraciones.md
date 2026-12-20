@@ -46,6 +46,8 @@ En **Red**, puedes ver los totales de tráfico, buscar clientes y filtrar los pa
 
 En **Ajustes → Samba**, añade el nombre o IP del servidor, el nombre del recurso compartido (por ejemplo, `documentos`), el usuario y su contraseña. El puerto predeterminado es 445. Nexo negocia SMB 2/3 con firma requerida. Usa la red local o tu túnel VPN. En **Archivos**, abre el recurso para navegar, crear carpetas, subir archivos sin sobrescribir otros y descargar o compartirlos. Las subidas leen el documento directamente desde el selector de Android. Las copias para compartir caducan tras 24 horas y Nexo las limpia al inicializar el módulo o al descargar otro archivo.
 
+En **Archivos**, combina la búsqueda por nombre con **Carpetas** o **Archivos**. Pulsa **Orden** para alternar entre nombre y tamaño descendente. El total suma solo los archivos visibles de la carpeta actual. Al entrar en otra carpeta se limpian los filtros y se conserva el orden.
+
 ## SSH en Android
 
 En **Ajustes → Añadir servidor SSH**, indica el servidor, el usuario y una contraseña o clave privada OpenSSH sin frase de paso. Puedes guardar varias conexiones y ponerles nombres para identificarlas. En la primera conexión, compara la huella ECDSA que muestra Nexo con la que obtengas desde una consola de confianza del servidor:
@@ -56,4 +58,4 @@ ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256
 
 Confirma si coinciden. Nexo guarda la huella y bloquea las conexiones si cambia. Si el cambio de clave era esperado, quita la conexión guardada, configúrala de nuevo y comprueba la nueva huella.
 
-En **Servidores**, selecciona una conexión y pulsa **Abrir terminal**. Escribe comandos y consulta su salida en la misma sesión. **Ctrl+C** interrumpe el comando en curso. La terminal está orientada a comandos por línea.
+En **Servidores**, toca el perfil para abrir la terminal interactiva a pantalla completa. Escribe comandos y consulta su salida en la misma sesión. **Ctrl+C** interrumpe el comando en curso. Usa Tab para completar comandos y ↑ para recuperar el anterior en shells compatibles.

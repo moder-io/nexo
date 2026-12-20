@@ -13,7 +13,7 @@ Panel móvil para administrar servidores y servicios de tu red. Nexo reúne SSH,
 | [SSH](docs/integraciones.md#ssh-en-android) | Guardar varios servidores y abrir una terminal para ejecutar comandos. |
 | [Pi-hole v6](docs/integraciones.md#pi-hole-v6) | Consultar actividad DNS, pausar el filtrado y gestionar reglas de dominio. |
 | [WireGuard](docs/integraciones.md#wireguard-manual-en-raspberry-pi) | Consultar clientes y tráfico de una interfaz y pausar o reanudar clientes. |
-| [Samba](docs/integraciones.md#samba-en-android) | Explorar recursos compartidos, crear carpetas, subir y descargar archivos. |
+| [Samba](docs/integraciones.md#samba-en-android) | Buscar y ordenar archivos por nombre o tamaño, crear carpetas, subir y descargar archivos. |
 
 ## Instalación
 

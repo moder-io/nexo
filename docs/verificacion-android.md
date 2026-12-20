@@ -21,6 +21,7 @@ Usa una compilación de Nexo en un dispositivo o emulador que pueda llegar a ser
 4. Repite la subida del mismo archivo y comprueba que el original se conserva.
 5. En una carpeta anidada, usa la ruta superior para volver a un ancestro. Prueba la búsqueda y una carpeta con un listado largo.
 6. Sube y descarga un archivo lo bastante grande como para que se vea el progreso. Si puedes interrumpir solo la lectura del directorio después de una escritura confirmada, comprueba el mensaje de éxito y vuelve a consultar con **Actualizar**.
+7. Con dos archivos de tamaños distintos y una subcarpeta, alterna el orden y comprueba la suma. Filtra por **Archivos**, busca un nombre sin tildes y comprueba el total parcial. Pulsa **Limpiar filtros**, entra en la subcarpeta y comprueba que se mantiene el orden.
 
 ## Pi-hole v6
 
