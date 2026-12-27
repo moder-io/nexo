@@ -83,7 +83,9 @@ export function Confirm({ pending, onClose }: { pending: PendingAction | null; o
         {pending ? (
           <View style={ui.dialog} accessibilityViewIsModal>
             <Text accessibilityRole="header" style={ui.sectionTitle}>{pending.title}</Text>
-            <Text style={ui.muted}>{pending.detail}</Text>
+            <ScrollView style={{ flexShrink: 1 }}>
+              <Text style={ui.muted}>{pending.detail}</Text>
+            </ScrollView>
             <Button onPress={() => {
               onClose();
               pending.execute();
@@ -135,5 +137,5 @@ const panelStyles = (colors: Palette, compact: boolean) => StyleSheet.create({
   notice: { color: colors.lime, backgroundColor: colors.panel, borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 20 },
   error: { color: colors.bad },
   overlay: { flex: 1, backgroundColor: '#0009', alignItems: 'center', justifyContent: 'center', padding: 24 },
-  dialog: { width: '100%', maxWidth: 380, borderRadius: 18, padding: 20, gap: 12, backgroundColor: colors.bg, borderColor: colors.line, borderWidth: 1 },
+  dialog: { maxHeight: '90%', width: '100%', maxWidth: 380, borderRadius: 18, padding: 20, gap: 12, backgroundColor: colors.bg, borderColor: colors.line, borderWidth: 1 },
 });
