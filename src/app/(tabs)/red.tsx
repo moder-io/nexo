@@ -165,7 +165,7 @@ function PiHolePanel({ profile }: { profile: Profile }) {
               {rule.readonly ? null : (
                 <Button secondary disabled={busy} onPress={() => setPending({
                   title: 'Quitar regla',
-                  detail: rule.domain,
+                  detail: rule.domain + (rule.type === 'allow' ? ' · Permitido' : ' · Bloqueado'),
                   execute: () => edit(rule.type, rule.domain, true),
                 })}>Quitar</Button>
               )}
@@ -270,7 +270,9 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
           {peer.paused || peer.allowedIps.length ? (
             <Button secondary disabled={busy} onPress={() => setPending({
               title: peer.paused ? 'Reanudar tráfico' : 'Pausar tráfico',
-              detail: peer.paused ? 'Se restaurarán las redes de este cliente.' : 'Si usas este túnel para acceder a la Raspberry, podrías perder el acceso desde el móvil.',
+              detail: (peer.allowedIps.join(', ') || peer.publicKey) + '\n\n' + (peer.paused
+                ? 'Se restaurarán las redes de este cliente.'
+                : 'Si usas este túnel para acceder a la Raspberry, podrías perder el acceso desde el móvil.'),
               execute: () => void run(() => refreshAfterChange(() => togglePeer(profile, peer), read, show, () => setSnapshot(undefined))),
             })}>{peer.paused ? 'Reanudar tráfico' : 'Pausar tráfico'}</Button>
           ) : null}
