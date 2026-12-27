@@ -51,11 +51,15 @@ function PiHolePanel({ profile }: { profile: Profile }) {
       throw failure;
     }
   }, [profile, recordCheck]);
-  const refresh = useCallback(async () => setData(await read()), [read]);
+  const refresh = useCallback(async () => {
+    setData(await read());
+    setActivity(undefined);
+  }, [read]);
   useEffect(() => { void run(refresh); }, [refresh, run]);
   const apply = (change: () => Promise<unknown>, onApplied?: () => void) =>
     refreshAfterChange(change, read, setData, () => {
       setData(null);
+      setActivity(undefined);
       onApplied?.();
     });
   const edit = (type: 'allow' | 'deny', name = domain, remove = false) => {
@@ -105,7 +109,10 @@ function PiHolePanel({ profile }: { profile: Profile }) {
           <View style={ui.metrics}>
             {activities.map(({ id, title }) => (
               <Button key={id} secondary={activity?.kind !== id} disabled={busy}
-                onPress={() => void run(async () => setActivity({ kind: id, rows: await readPiHoleActivity(profile, id) }))}>{title}</Button>
+                onPress={() => void run(async () => {
+                  setActivity(undefined);
+                  setActivity({ kind: id, rows: await readPiHoleActivity(profile, id) });
+                })}>{title}</Button>
             ))}
           </View>
           {activity?.rows.map(row => (
