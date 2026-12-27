@@ -221,7 +221,7 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
               <Field label="Buscar en esta carpeta" value={search} onChangeText={setSearch} placeholder="Nombre de archivo o carpeta" />
               <View style={styles.actions}>
                 {entryTypes.map(item => (
-                  <Button key={item} secondary={type !== item} onPress={() => setType(item)}>{item}</Button>
+                  <Button key={item} selected={type === item} secondary={type !== item} onPress={() => setType(item)}>{item}</Button>
                 ))}
               </View>
               <View style={styles.actions}>

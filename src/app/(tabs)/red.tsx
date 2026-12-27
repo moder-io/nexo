@@ -92,7 +92,7 @@ function PiHolePanel({ profile }: { profile: Profile }) {
               <Text style={ui.rowTitle}>Duración de la pausa</Text>
               <View style={ui.metrics}>
                 {durations.map(duration => (
-                  <Button key={duration} secondary={minutes !== duration} disabled={busy}
+                  <Button key={duration} selected={minutes === duration} secondary={minutes !== duration} disabled={busy}
                     onPress={() => setMinutes(duration)}>{duration + ' min'}</Button>
                 ))}
               </View>
@@ -108,7 +108,7 @@ function PiHolePanel({ profile }: { profile: Profile }) {
           <Section title="Actividad DNS" />
           <View style={ui.metrics}>
             {activities.map(({ id, title }) => (
-              <Button key={id} secondary={activity?.kind !== id} disabled={busy}
+              <Button key={id} selected={activity?.kind === id} secondary={activity?.kind !== id} disabled={busy}
                 onPress={() => void run(async () => {
                   setActivity(undefined);
                   setActivity({ kind: id, rows: await readPiHoleActivity(profile, id) });
@@ -133,13 +133,13 @@ function PiHolePanel({ profile }: { profile: Profile }) {
                 onChangeText={value => { setDomainSearch(value); setLimit(20); }} />
               <View style={ui.metrics}>
                 {domainFilters.map(({ id, label }) => (
-                  <Button key={id} secondary={id !== domainFilter}
+                  <Button key={id} selected={id === domainFilter} secondary={id !== domainFilter}
                     onPress={() => { setDomainFilter(id); setLimit(20); }}>{label}</Button>
                 ))}
               </View>
               <View style={ui.metrics}>
                 {ruleStates.map(state => (
-                  <Button key={state} secondary={state !== ruleState}
+                  <Button key={state} selected={state === ruleState} secondary={state !== ruleState}
                     onPress={() => { setRuleState(state); setLimit(20); }}>{state}</Button>
                 ))}
               </View>
@@ -233,13 +233,13 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
                 placeholder="Red, endpoint o clave pública" />
               <View style={ui.metrics}>
                 {peerFilters.map(item => (
-                  <Button key={item} secondary={item !== filter} onPress={() => { setFilter(item); setLimit(20); }}>{item}</Button>
+                  <Button key={item} selected={item === filter} secondary={item !== filter} onPress={() => { setFilter(item); setLimit(20); }}>{item}</Button>
                 ))}
               </View>
               <Text style={ui.rowTitle}>Orden de clientes</Text>
               <View style={ui.metrics}>
                 {peerOrders.map(item => (
-                  <Button key={item} secondary={item !== order} onPress={() => { setOrder(item); setLimit(20); }}>{item}</Button>
+                  <Button key={item} selected={item === order} secondary={item !== order} onPress={() => { setOrder(item); setLimit(20); }}>{item}</Button>
                 ))}
               </View>
               <Text style={ui.muted}>{matches.length} de {peers.length} clientes · Consulta de las {new Date(time).toLocaleTimeString('es-ES')}</Text>

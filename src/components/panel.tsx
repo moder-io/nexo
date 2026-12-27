@@ -47,12 +47,12 @@ export function Metric({ value, label }: { value: string; label: string }) {
   );
 }
 
-export function Button({ children, onPress, secondary, disabled }: {
-  children: string; onPress: () => void; secondary?: boolean; disabled?: boolean;
+export function Button({ children, onPress, secondary, disabled, selected }: {
+  children: string; onPress: () => void; secondary?: boolean; disabled?: boolean; selected?: boolean;
 }) {
   const { colors, ui } = usePanel();
   return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled, selected }}
       style={({ pressed }) => [ui.button, secondary && ui.secondary, (pressed || disabled) && { opacity: .56 }]}>
       <Text style={[ui.buttonLabel, secondary && { color: colors.white }]}>{children}</Text>
     </Pressable>
