@@ -6,6 +6,7 @@ import { Button, Confirm, Feedback, Metric, PageHeader, Screen, Section, usePane
 import { filterRules, ruleStates } from '../../lib/domain-list';
 import { connectionStatus, useIntegrations } from '../../lib/integrations';
 import { changeBlocking, editDomain, formatBytes, readPiHole, readPiHoleActivity, readWireGuard, togglePeer, type Peer, type PiHoleActivity, type Profile } from '../../lib/network-api';
+import { isRecent, listPeers, peerFilters, peerOrders } from '../../lib/peer-list';
 import { refreshAfterChange } from '../../lib/refresh-after-change';
 import { useServiceTask } from '../../lib/service-task';
 
@@ -178,8 +179,6 @@ function PiHolePanel({ profile }: { profile: Profile }) {
   );
 }
 
-const peerFilters = ['Todos', 'Recientes', 'Pausados'] as const;
-
 function WireGuardPanel({ profile }: { profile: Profile }) {
   const { ui } = usePanel();
   const { busy, error, run } = useServiceTask();
@@ -189,12 +188,10 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(20);
   const peers = snapshot?.data.peers ?? [];
-  const recent = (peer: Peer) => !peer.paused && peer.lastHandshake > 0
-    && (snapshot?.time ?? 0) - peer.lastHandshake * 1000 < 180000;
-  const query = search.trim().toLowerCase();
-  const matches = peers.filter(peer =>
-    (filter === 'Todos' || (filter === 'Recientes' ? recent(peer) : peer.paused))
-    && [peer.publicKey, peer.endpoint, ...peer.allowedIps].some(value => value?.toLowerCase().includes(query)));
+  const [order, setOrder] = useState<typeof peerOrders[number]>('Original');
+  const time = snapshot?.time ?? 0;
+  const recent = (peer: Peer) => isRecent(peer, time);
+  const matches = listPeers(peers, time, search, filter, order);
   const received = peers.reduce((total, peer) => total + peer.receivedBytes, 0);
   const sent = peers.reduce((total, peer) => total + peer.sentBytes, 0);
 
@@ -239,6 +236,21 @@ function WireGuardPanel({ profile }: { profile: Profile }) {
                   <Button key={item} secondary={item !== filter} onPress={() => { setFilter(item); setLimit(20); }}>{item}</Button>
                 ))}
               </View>
+              <Text style={ui.rowTitle}>Orden de clientes</Text>
+              <View style={ui.metrics}>
+                {peerOrders.map(item => (
+                  <Button key={item} secondary={item !== order} onPress={() => { setOrder(item); setLimit(20); }}>{item}</Button>
+                ))}
+              </View>
+              <Text style={ui.muted}>{matches.length} de {peers.length} clientes · Consulta de las {new Date(time).toLocaleTimeString('es-ES')}</Text>
+              {search || filter !== 'Todos' || order !== 'Original' ? (
+                <Button secondary onPress={() => {
+                  setSearch('');
+                  setFilter('Todos');
+                  setOrder('Original');
+                  setLimit(20);
+                }}>Restablecer lista</Button>
+              ) : null}
             </>
           ) : null}
           {!matches.length ? <Text style={ui.muted}>{peers.length ? 'Ningún cliente coincide.' : 'La interfaz no tiene clientes.'}</Text> : null}
