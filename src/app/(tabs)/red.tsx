@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Field } from '../../components/field';
 import { Button, Confirm, Feedback, Metric, PageHeader, Screen, Section, usePanel, type PendingAction } from '../../components/panel';
+import { filterRules, ruleStates } from '../../lib/domain-list';
 import { connectionStatus, useIntegrations } from '../../lib/integrations';
 import { changeBlocking, editDomain, formatBytes, readPiHole, readPiHoleActivity, readWireGuard, togglePeer, type Peer, type PiHoleActivity, type Profile } from '../../lib/network-api';
 import { refreshAfterChange } from '../../lib/refresh-after-change';
@@ -36,10 +37,8 @@ function PiHolePanel({ profile }: { profile: Profile }) {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const status = data?.blocking.blocking;
   const timer = data?.blocking.timer;
-  const domainQuery = domainSearch.trim().toLowerCase();
-  const matchingDomains = data?.domains.filter(rule =>
-    (domainFilter === 'all' || rule.type === domainFilter)
-    && rule.domain.toLowerCase().includes(domainQuery)) ?? [];
+  const [ruleState, setRuleState] = useState<typeof ruleStates[number]>('Cualquier estado');
+  const matchingDomains = filterRules(data?.domains ?? [], domainSearch, domainFilter, ruleState);
   const { checks, recordCheck } = useIntegrations();
   const read = useCallback(async () => {
     try {
@@ -137,6 +136,20 @@ function PiHolePanel({ profile }: { profile: Profile }) {
                     onPress={() => { setDomainFilter(id); setLimit(20); }}>{label}</Button>
                 ))}
               </View>
+              <View style={ui.metrics}>
+                {ruleStates.map(state => (
+                  <Button key={state} secondary={state !== ruleState}
+                    onPress={() => { setRuleState(state); setLimit(20); }}>{state}</Button>
+                ))}
+              </View>
+              {domainSearch || domainFilter !== 'all' || ruleState !== 'Cualquier estado' ? (
+                <Button secondary onPress={() => {
+                  setDomainSearch('');
+                  setDomainFilter('all');
+                  setRuleState('Cualquier estado');
+                  setLimit(20);
+                }}>Limpiar filtros de reglas</Button>
+              ) : null}
             </>
           ) : null}
           {!matchingDomains.length ? (
