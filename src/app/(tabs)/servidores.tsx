@@ -1,5 +1,8 @@
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Field } from '../../components/field';
+import { listServers } from '../../lib/ssh-list';
 import { Button, Icon, PageHeader, Screen, usePanel } from '../../components/panel';
 import { useIntegrations } from '../../lib/integrations';
 import { nativeNetwork } from '../../lib/native-network';
@@ -8,6 +11,9 @@ export default function Servidores() {
   const router = useRouter();
   const { colors, ui } = usePanel();
   const { sshServers, ready } = useIntegrations();
+  const [search, setSearch] = useState('');
+  const [alphabetical, setAlphabetical] = useState(false);
+  const servers = listServers(sshServers, search, alphabetical);
   return (
     <Screen>
       <PageHeader title="Servidores" icon="console" />
@@ -18,7 +24,19 @@ export default function Servidores() {
           </Button>
           {!ready ? <Text style={ui.muted}>Cargando servidores…</Text> : null}
           {ready && !sshServers.length ? <Text style={ui.muted}>Añade un servidor para abrir tu primera terminal.</Text> : null}
-          {sshServers.map(({ id, profile }) => (
+          {sshServers.length > 1 || search ? (
+            <>
+              <Field label="Buscar servidor" placeholder="Nombre, usuario, host o puerto" value={search} onChangeText={setSearch} />
+              <View style={ui.metrics}>
+                <Button secondary onPress={() => setAlphabetical(value => !value)}>
+                  {alphabetical ? 'Orden: A–Z' : 'Orden: guardado'}
+                </Button>
+                {search ? <Button secondary onPress={() => setSearch('')}>Limpiar búsqueda</Button> : null}
+              </View>
+              <Text style={ui.muted}>{servers.length ? servers.length + ' de ' + sshServers.length : 'Ningún servidor coincide.'}</Text>
+            </>
+          ) : null}
+          {servers.map(({ id, profile }) => (
             <View key={id} style={[ui.card, styles.server]}>
               <Pressable accessibilityRole="button" accessibilityLabel={'Abrir terminal de ' + (profile.name || profile.host)}
                 onPress={() => router.push({ pathname: '/terminal/[id]', params: { id } })}
