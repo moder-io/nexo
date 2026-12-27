@@ -34,6 +34,7 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
   const [location, setLocation] = useState<Location>();
   const [search, setSearch] = useState('');
   const [type, setType] = useState<EntryType>('Todo');
+  const [reverse, setReverse] = useState(false);
   const [order, setOrder] = useState<EntryOrder>('Nombre');
   const [folder, setFolder] = useState<string | null>(null);
   const [folderError, setFolderError] = useState('');
@@ -159,8 +160,8 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
     }, 'No se pudo crear la carpeta.');
   }
 
-  const sorted = useMemo(() => sortEntries(location?.entries ?? [], order, prefs.foldersFirst),
-    [location, order, prefs.foldersFirst]);
+  const sorted = useMemo(() => sortEntries(location?.entries ?? [], order, prefs.foldersFirst, reverse),
+    [location, order, prefs.foldersFirst, reverse]);
   const { visible: entries, files, bytes } = useMemo(() => filterEntries(sorted, search, type), [sorted, search, type]);
   const filtered = !!search.trim() || type !== 'Todo';
   const fraction = transfer && transfer.total > 0 ? Math.min(1, transfer.bytes / transfer.total) : undefined;
@@ -224,9 +225,12 @@ function Explorer({ profile, client }: { profile: Profile; client: NonNullable<t
                 ))}
               </View>
               <View style={styles.actions}>
-                <Action label={'Orden: ' + (order === 'Nombre' ? 'A–Z' : 'Mayor tamaño primero')}
+                <Action label={'Orden: ' + (order === 'Nombre' ? 'Nombre' : 'Tamaño')}
                   icon={order === 'Nombre' ? 'sort-alphabetical-ascending' : 'sort-descending'}
-                  onPress={() => setOrder(order === 'Nombre' ? 'Tamaño' : 'Nombre')} />
+                  onPress={() => { setOrder(order === 'Nombre' ? 'Tamaño' : 'Nombre'); setReverse(false); }} />
+                <Action label={order === 'Nombre' ? (reverse ? 'Z–A' : 'A–Z') : (reverse ? 'Menor primero' : 'Mayor primero')}
+                  icon={(order === 'Nombre') !== reverse ? 'sort-ascending' : 'sort-descending'}
+                  onPress={() => setReverse(value => !value)} />
                 {filtered ? <Action label="Limpiar filtros" icon="close" onPress={clearFilters} /> : null}
               </View>
               <Section title="Contenido" detail={filtered ? entries.length + ' de ' + sorted.length : String(entries.length)} />

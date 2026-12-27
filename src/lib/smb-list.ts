@@ -6,13 +6,14 @@ export type EntryOrder = 'Nombre' | 'Tamaño';
 
 const names = new Intl.Collator('es', { numeric: true });
 
-export function sortEntries(entries: readonly SmbEntry[], order: EntryOrder, foldersFirst: boolean) {
+export function sortEntries(entries: readonly SmbEntry[], order: EntryOrder, foldersFirst: boolean, reverse = false) {
+  const direction = reverse ? -1 : 1;
   return [...entries].sort((a, b) => {
     if (a.directory !== b.directory && (foldersFirst || order === 'Tamaño')) {
       return a.directory === foldersFirst ? -1 : 1;
     }
-    if (order === 'Tamaño' && !a.directory && a.size !== b.size) return b.size - a.size;
-    return names.compare(a.name, b.name);
+    if (order === 'Tamaño' && !a.directory && a.size !== b.size) return direction * (b.size - a.size);
+    return (order === 'Nombre' ? direction : 1) * names.compare(a.name, b.name);
   });
 }
 

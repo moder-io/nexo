@@ -30,3 +30,9 @@ test('distingue la ñ y admite carpetas vacías y archivos de cero bytes', () =>
   const empty = { ...large, size: 0 };
   assert.deepEqual(filterEntries([empty], 'añ', 'Todo'), { visible: [empty], files: 1, bytes: 0 });
 });
+
+test('invierte nombres y tamaños conservando carpetas y desempates', () => {
+  assert.deepEqual(sortEntries(entries, 'Nombre', true, true), [folder, large, ten, two]);
+  assert.deepEqual(sortEntries(entries, 'Tamaño', false, true), [two, ten, large, folder]);
+  assert.deepEqual(sortEntries(entries, 'Tamaño', true, true), [folder, two, ten, large]);
+});
