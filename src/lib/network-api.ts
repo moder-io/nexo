@@ -225,10 +225,21 @@ type WireGuardStatus = { interface: string; peers: Peer[] };
 
 const bearer = (profile: Profile) => ({ Authorization: 'Bearer ' + profile.secret });
 
+function validPeer(peer: Peer) {
+  return typeof peer?.publicKey === 'string' && peer.publicKey.trim().length > 0
+    && Array.isArray(peer.allowedIps) && peer.allowedIps.every(ip => typeof ip === 'string')
+    && typeof peer.paused === 'boolean'
+    && (peer.endpoint == null || typeof peer.endpoint === 'string')
+    && [peer.receivedBytes, peer.sentBytes, peer.lastHandshake, peer.keepaliveSeconds ?? 0]
+      .every(value => Number.isInteger(value) && value >= 0)
+    && peer.lastHandshake <= 8640000000000;
+}
+
 export async function readWireGuard(profile: Profile) {
   const data = await json<WireGuardStatus>(profile.host, '/v1/wireguard', 'GET', bearer(profile));
   if (typeof data?.interface !== 'string' || !Array.isArray(data?.peers)
-    || data.peers.some(peer => typeof peer?.publicKey !== 'string' || !Array.isArray(peer?.allowedIps))) {
+    || !data.peers.every(validPeer)
+    || new Set(data.peers.map(peer => peer.publicKey)).size !== data.peers.length) {
     throw new Error('Comprueba que el servicio de WireGuard de Nexo esté instalado en la Raspberry.');
   }
   return data;

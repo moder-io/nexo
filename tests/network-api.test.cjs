@@ -12,7 +12,7 @@ const hook = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { readPiHole, validateProfile } = require('../src/lib/network-api.ts');
+const { readPiHole, readWireGuard, validateProfile } = require('../src/lib/network-api.ts');
 hook.deregister();
 
 test('Pi-hole autentica, consulta el filtro y cierra la sesión', async t => {
@@ -106,4 +106,19 @@ test('Pi-hole rechaza la redirección HTTP a otro servidor antes de autenticar',
   await assert.rejects(readPiHole({ host: 'http://pi.hole', secret: 'test-password' }), /redirige a otra dirección/);
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(fetch.mock.calls[0].arguments[1].body, undefined);
+});
+
+test('WireGuard acepta auxiliares anteriores y rechaza clientes ambiguos o mal formados', async t => {
+  const peer = { publicKey: 'a', allowedIps: [], paused: false, lastHandshake: 0, receivedBytes: 2, sentBytes: 1 };
+  let peers = [peer];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ interface: 'wg0', peers }));
+  const read = () => readWireGuard({ host: 'https://vpn.test', secret: 'test' });
+  assert.deepEqual((await read()).peers, peers);
+  for (const change of [{ allowedIps: [null] }, { endpoint: 4 }, { paused: 'false' }, { receivedBytes: -1 },
+    { lastHandshake: 1e15 }, { publicKey: '' }, { sentBytes: null }, { keepaliveSeconds: -2 }]) {
+    peers = [{ ...peer, ...change }];
+    await assert.rejects(read(), /WireGuard/);
+  }
+  peers = [peer, peer];
+  await assert.rejects(read(), /WireGuard/);
 });
